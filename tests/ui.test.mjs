@@ -1,0 +1,149 @@
+import {verificationToken} from './helpers/verification.mjs';
+import {test,before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {readFile,mkdtemp,rm,readdir} from 'node:fs/promises';
+import {spawn} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+let child,temp;const base='http://127.0.0.1:3100';const doms=[];
+async function until(fn,label){for(let i=0;i<120;i++){if(fn())return;await delay(40);}throw new Error('UI timeout: '+label);}
+before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-ui-'));child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'3100',DATA_DIR:temp,SMTP_HOST:'',NODE_ENV:'development',APP_URL:base},stdio:'ignore'});await until(asyncReady,'server');});
+let ready=false;function asyncReady(){if(!ready)fetch(base+'/api/health').then(()=>ready=true).catch(()=>{});return ready;}
+after(async()=>{for(const d of doms)d.window.close();child.kill();await new Promise(r=>child.once('exit',r));await rm(temp,{recursive:true,force:true});});
+async function app(url=base){const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8'),script=await readFile(new URL('../public/app.js',import.meta.url),'utf8');const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});doms.push(dom);const w=dom.window;let cookie='';
+ w.fetch=async(path,opts={})=>{const res=await fetch(base+path,{...opts,headers:{...opts.headers,Cookie:cookie}});const c=res.headers.get('set-cookie');if(c)cookie=c.split(';')[0];return res;};
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.scrollTo=()=>{};w.print=()=>{w.printed=true;};w.eval(await readFile(new URL('../node_modules/libphonenumber-js/bundle/libphonenumber-max.js',import.meta.url),'utf8'));w.eval(await (await fetch(base+'/phone-data.js')).text());w.HTMLElement.prototype.scrollIntoView=function(){};w.HTMLMediaElement.prototype.play=async function(){w.lastPlayedAudio=this;w.audioPlayCount=(w.audioPlayCount||0)+1;};w.HTMLMediaElement.prototype.pause=function(){w.audioPauseCount=(w.audioPauseCount||0)+1;};w.eval(await readFile(new URL('../public/wellness-content.js',import.meta.url),'utf8'));w.eval(await readFile(new URL('../public/mri-inference.js',import.meta.url),'utf8'));w.eval(script);await until(()=>w.document.querySelector(url.includes('#reset=')?'#reset-form':url.includes('#verify=')?'#verification-form, .shell':'#login-form'),'auth');return w;}
+const click=(w,s)=>{const e=w.document.querySelector(s);assert.ok(e,'Missing '+s);e.click();};
+function fill(w,selector,value){const e=w.document.querySelector(selector);assert.ok(e,'Missing '+selector);e.value=value;}
+function submit(w,id){w.document.querySelector(id).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
+async function confirmUiEmail(w,email){await until(()=>w.document.querySelector('#verification-form'),'pending verification; error: '+w.document.querySelector('.form-error')?.textContent);w.location.hash='#verify='+await verificationToken(temp,email);}
+async function activateAccount(email){const response=await fetch(base+'/api/verify-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:await verificationToken(temp,email)})});assert.equal(response.status,200);}
+
+test('real UI supports signup, assessment, medicine, games, settings, and logout',async()=>{
+ const w=await app(),d=w.document;
+ click(w,'[data-action="roles"]');assert.match(d.body.textContent,/Who are you/);click(w,'[data-action="register"]');
+ for(const [n,v]of Object.entries({name:'UI Patient',email:'ui.patient@gmail.com',age:'8',password:'securepass123'}))fill(w,`[name="${n}"]`,v);submit(w,'#register-form');
+ await confirmUiEmail(w,'ui.patient@gmail.com');await until(()=>d.querySelector('[data-action=start-exercise]'),'assessment choice');click(w,'[data-action=start-exercise]');await until(()=>d.body.textContent.includes('Question 1 of 10'),'assessment after signup');click(w,'[data-action="next-question"]');
+ await until(()=>d.body.textContent.includes('Question 2 of 10'),'q2');const weekday=new Date().toLocaleDateString('en-US',{timeZone:'Asia/Karachi',weekday:'long'});click(w,`[data-answer="${weekday}"]`);click(w,'[data-action="next-question"]');
+ await until(()=>d.body.textContent.includes('Question 3 of 10'),'q3');fill(w,'#answer',new Date().toLocaleDateString('en-US',{timeZone:'Asia/Karachi',month:'long'}));click(w,'[data-action="next-question"]');
+ const expected=[String(new Date().getFullYear()),'93','21','world','6'];
+ for(let i=0;i<5;i++){await until(()=>d.body.textContent.includes(`Question ${i+4} of 10`),'question '+(i+4));fill(w,'#answer',expected[i]);click(w,'[data-action="next-question"]');}
+ await until(()=>d.querySelector('#reaction.ready'),'reaction green');click(w,'#reaction');click(w,'[data-action="next-question"]');
+ await until(()=>d.body.textContent.includes('Question 10 of 10'),'recall');fill(w,'#answer','apple house book tree car');click(w,'[data-action="next-question"]');
+ await until(()=>d.body.textContent.includes('Dementia stage: not assessed'),'result');assert.match(d.body.textContent,/Strong performance/);assert.match(d.body.textContent,/documented MMSE questionnaire/);click(w,'[data-action="research"]');assert.ok(d.querySelector('#mri-form'));click(w,'[data-action="home"]');
+ assert.equal(d.querySelectorAll('.tile').length,6);assert.equal(d.querySelector('.tile[data-nav="settings"]'),null);
+ click(w,'.tile[data-nav="medicine"]');click(w,'[data-action="add-medicine"]');fill(w,'#medicine-form [name="name"]','UI Vitamin');fill(w,'#medicine-form [name="time"]','08:00');submit(w,'#medicine-form');
+ await until(()=>d.body.textContent.includes('UI Vitamin')&&!d.querySelector('#modal').open,'medicine saved');click(w,'[data-medicine]');await until(()=>d.querySelector('[data-medicine]')?.textContent==='Undo','taken');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');click(w,'[data-game="attention"]');const symbols=[...d.querySelectorAll('[data-odd]')];const odd=symbols.find(e=>e.textContent==='🌼');assert.ok(odd);odd.click();assert.match(d.body.textContent,/Well done/);click(w,'[data-action="finish-game"]');await until(()=>d.body.textContent.includes('1/4 completed'),'game completion saved');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');click(w,'[data-game="sequence"]');const seq=d.querySelector('.code').textContent.replace(/ · /g,' ');click(w,'[data-action="hide-game"]');fill(w,'#game-form [name="answer"]',seq);submit(w,'#game-form');assert.match(d.body.textContent,/Well done/);
+ click(w,'[data-action="games"]');click(w,'[data-game="recall"]');const words=[...d.querySelectorAll('.words span')].map(x=>x.textContent).join(' ');click(w,'[data-action="hide-game"]');fill(w,'#game-form [name="answer"]',words);submit(w,'#game-form');assert.match(d.body.textContent,/Well done/);
+ click(w,'[data-action="games"]');click(w,'[data-game="pairs"]');const matched=new Map();for(let i=0;i<8;i++){click(w,`[data-card="${i}"]`);const card=d.querySelector(`[data-card="${i}"]`);if(!card)break;const symbol=card.textContent;if(!matched.has(symbol))matched.set(symbol,[]);matched.get(symbol).push(i);if(i%2===1)await delay(900);}
+ for(const indices of matched.values()){const remaining=indices.filter(i=>{const card=d.querySelector(`[data-card="${i}"]`);return card&&!card.disabled;});for(const i of remaining)click(w,`[data-card="${i}"]`);}assert.match(d.body.textContent,/Well done/);
+ click(w,'.side-nav [data-nav="progress"]');click(w,'[data-action="export-report"]');assert.equal(w.printed,true);
+ click(w,'.side-nav [data-nav="profile"]');assert.equal(d.querySelector('[name="age"]').min,'');assert.equal(d.querySelector('[name="age"]').max,'');click(w,'[data-action="settings"]');const large=d.querySelector('#text-setting');large.checked=true;large.dispatchEvent(new w.Event('change',{bubbles:true}));await until(()=>d.body.classList.contains('large-text'),'large text');
+ click(w,'[data-action="logout"]');await until(()=>d.querySelector('#login-form'),'logout');
+});
+test('caregiver signup opens the caregiver dashboard and can logout without patient operations',async()=>{
+ const w=await app(),d=w.document;click(w,'[data-action="roles"]');click(w,'[data-role="caregiver"]');click(w,'[data-action="register"]');assert.equal(d.querySelector('[name="age"]'),null);
+ for(const [n,v]of Object.entries({name:'UI Caregiver',email:'ui.caregiver@gmail.com',password:'securepass123'}))fill(w,`[name="${n}"]`,v);submit(w,'#register-form');await confirmUiEmail(w,'ui.caregiver@gmail.com');await until(()=>d.body.textContent.includes('Caregiver Dashboard'),'caregiver home');
+ click(w,'.side-nav [data-nav="profile"]');click(w,'[data-action="settings"]');click(w,'[data-action="logout"]');await until(()=>d.querySelector('#login-form'),'caregiver logout');
+});
+test('forgot-password UI requests a link, validates confirmation and logs in with the replacement password',async()=>{
+ const email='ui.reset@icloud.com';await fetch(base+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Reset Caregiver',email,password:'original123',role:'caregiver'})});await activateAccount(email);
+ const w=await app(),d=w.document;click(w,'[data-action="forgot"]');fill(w,'#forgot-form [name="email"]',email);submit(w,'#forgot-form');
+ await until(()=>d.body.textContent.includes('Check your email'),'reset request');assert.match(d.body.textContent,/Local testing/);
+ const files=await readdir(join(temp,'reset-outbox'));const messages=await Promise.all(files.map(async f=>JSON.parse(await readFile(join(temp,'reset-outbox',f),'utf8'))));const message=messages.find(m=>m.to===email);assert.ok(message);
+ w.location.hash='#reset='+message.text.match(/#reset=([a-f0-9]{64})/)[1];await until(()=>d.querySelector('#reset-form'),'reset link');assert.equal(w.location.hash,'');
+ fill(w,'#reset-form [name="password"]','replacement123');fill(w,'#reset-form [name="confirm"]','different123');submit(w,'#reset-form');await until(()=>d.querySelector('.form-error').textContent.includes('do not match'),'confirmation validation');
+ fill(w,'#reset-form [name="confirm"]','replacement123');submit(w,'#reset-form');await until(()=>d.querySelector('#login-form'),'reset success');assert.match(d.querySelector('#toast').textContent,/Password updated/);
+ fill(w,'#login-form [name="email"]',email);fill(w,'#login-form [name="password"]','replacement123');submit(w,'#login-form');await until(()=>d.body.textContent.includes('Caregiver Dashboard'),'login after reset');
+});
+test('opening a reset link directly shows the reset form and rejects an invalid link',async()=>{
+ const w=await app(base+'/#reset='+'a'.repeat(64)),d=w.document;assert.equal(w.location.hash,'');
+ fill(w,'#reset-form [name="password"]','replacement123');fill(w,'#reset-form [name="confirm"]','replacement123');submit(w,'#reset-form');await until(()=>d.querySelector('.form-error').textContent.includes('invalid or expired'),'invalid link');
+ click(w,'[data-action="forgot"]');assert.ok(d.querySelector('#forgot-form'));
+});
+
+test('signup handles unavailable tunnels and network failures without losing form values or retrying',async()=>{
+ const w=await app(),d=w.document;click(w,'[data-action="roles"]');click(w,'[data-action="register"]');
+ for(const [n,v]of Object.entries({name:'Connection Test',email:'connection@gmail.com',age:'68',password:'securepass123'}))fill(w,`[name="${n}"]`,v);
+ let requests=0;
+ w.fetch=async()=>{requests++;return new Response('no tunnel',{status:502,headers:{'Content-Type':'text/plain'}});};
+ submit(w,'#register-form');await until(()=>d.querySelector('.form-error').textContent.includes('Unable to reach Memoraid'),'tunnel error');
+ assert.equal(requests,1);assert.equal(d.querySelector('[name="email"]').value,'connection@gmail.com');assert.equal(d.querySelector('[name="password"]').value,'securepass123');assert.equal(d.querySelector('[type="submit"]').disabled,false);assert.doesNotMatch(d.querySelector('.form-error').textContent,/JSON|Unexpected token/);
+ d.querySelector('.form-error').textContent='';w.fetch=async()=>{requests++;throw new TypeError('Failed to fetch');};
+ submit(w,'#register-form');await until(()=>d.querySelector('.form-error').textContent.includes('Unable to reach Memoraid'),'network error');
+ assert.equal(requests,2);assert.equal(d.querySelector('[type="submit"]').disabled,false);assert.ok(d.querySelector('#register-form'));
+});
+
+test('login uses the supplied logo and invalid email shows an inline error before any request',async()=>{
+ const w=await app(),d=w.document;let requests=0;w.fetch=async()=>{requests++;throw new Error('Unexpected request');};
+ const logo=d.querySelector('.auth-card .auth-logo img');assert.equal(logo.getAttribute('src'),'/memoraid-logo.png');assert.equal(logo.alt,'Memoraid logo');
+ fill(w,'[name="password"]','testpass123');
+ for(const email of ['not-email','test@outlook','test..user@gmail.com']){
+  fill(w,'[name="email"]',email);submit(w,'#login-form');
+  assert.equal(d.querySelector('.form-error').textContent,'Enter the correct email.');assert.equal(d.querySelector('[name="email"]').getAttribute('aria-invalid'),'true');
+ }
+ assert.equal(requests,0);
+ const email=d.querySelector('[name="email"]');email.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(email.hasAttribute('aria-invalid'),false);assert.equal(d.querySelector('.form-error').textContent,'');
+ email.value='broken';assert.equal(d.querySelector('#login-form').checkValidity(),false);assert.equal(d.querySelector('.form-error').textContent,'Enter the correct email.');
+ click(w,'[data-action="roles"]');click(w,'[data-action="register"]');
+ const age=d.querySelector('[name="age"]');assert.equal(age.min,'');assert.equal(age.max,'');age.value='8';assert.equal(age.checkValidity(),true);age.value='150';assert.equal(age.checkValidity(),true);
+ for(const [name,value] of Object.entries({name:'Child',email:'child@outlook',password:'testpass123'}))fill(w,`[name="${name}"]`,value);
+ submit(w,'#register-form');assert.equal(d.querySelector('.form-error').textContent,'Enter the correct email.');assert.equal(requests,0);
+ click(w,'[data-action="roles"]');click(w,'[data-action="login"]');click(w,'[data-action="forgot"]');fill(w,'[name="email"]','test@outlook');submit(w,'#forgot-form');assert.equal(d.querySelector('.form-error').textContent,'Enter the correct email.');assert.equal(requests,0);
+});
+
+test('country codes update number examples and invalid phone numbers show errors before signup',async()=>{
+ const w=await app(),d=w.document;click(w,'[data-action="roles"]');click(w,'[data-role="caregiver"]');click(w,'[data-action="register"]');
+ const country=d.querySelector('[name="phoneCountry"]');assert.ok(country.options.length>200);country.value='US';country.dispatchEvent(new w.Event('change',{bubbles:true}));
+ assert.match(d.querySelector('#phone-hint').textContent,/201/);assert.equal(d.querySelector('[name="phone"]').placeholder,'(201) 555-0123');
+ for(const [name,value] of Object.entries({name:'International Caregiver',email:'ui.international@outlook.com',phone:'123',password:'testpass123'}))fill(w,`[name="${name}"]`,value);
+ let requests=0;const original=w.fetch;w.fetch=async(...args)=>{requests++;return original(...args);};submit(w,'#register-form');
+ assert.equal(requests,0);assert.match(d.querySelector('#phone-error').textContent,/Enter a valid phone number/);assert.equal(d.querySelector('[name="phone"]').getAttribute('aria-invalid'),'true');
+ fill(w,'[name="phone"]','(201) 555-0123');d.querySelector('[name="phone"]').dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelector('#phone-error').textContent,'');
+ submit(w,'#register-form');await confirmUiEmail(w,'ui.international@outlook.com');await until(()=>d.body.textContent.includes('Caregiver Dashboard'),'international caregiver signup');click(w,'.side-nav [data-nav="profile"]');
+ assert.equal(d.querySelector('[name="phoneCountry"]').value,'US');assert.equal(d.querySelector('[name="phone"]').value,'(201) 555-0123');
+ fill(w,'[name="phone"]','+44 7400 123456');d.querySelector('[name="phone"]').dispatchEvent(new w.Event('focusout',{bubbles:true}));assert.equal(d.querySelector('[name="phoneCountry"]').value,'GB');assert.equal(d.querySelector('[name="phone"]').value,'07400 123456');
+ submit(w,'#profile-form');await until(()=>d.querySelector('#toast').textContent==='Profile saved.','international profile save');
+ const stored=await (await w.fetch('/api/me')).json();assert.equal(stored.user.phone,'+447400123456');
+});
+
+test('signup requires email confirmation and a verification link works in a new browser session',async()=>{
+ const w=await app(),d=w.document,email='ui.verify@icloud.com';click(w,'[data-action="roles"]');click(w,'[data-role="caregiver"]');click(w,'[data-action="register"]');
+ for(const [name,value] of Object.entries({name:'Verify Caregiver',email,password:'testpass123'}))fill(w,`[name="${name}"]`,value);submit(w,'#register-form');
+ await until(()=>d.querySelector('#verification-form'),'verification prompt');assert.match(d.body.textContent,/Local testing/);assert.equal(d.querySelector('.shell'),null);assert.equal((await w.fetch('/api/me')).status,401);
+ click(w,'[data-action="login"]');fill(w,'[name="email"]',email);fill(w,'[name="password"]','testpass123');submit(w,'#login-form');await until(()=>d.querySelector('#verification-form'),'unverified login');
+ submit(w,'#verification-form');await until(()=>d.querySelector('#toast').textContent.includes('pending account'),'resend request');
+ const token=await verificationToken(temp,email),confirmed=await app(base+'/#verify='+token);assert.equal(confirmed.location.hash,'');assert.match(confirmed.document.body.textContent,/Caregiver Dashboard/);
+ const reused=await app(base+'/#verify='+token);assert.match(reused.document.body.textContent,/invalid or expired/);assert.ok(reused.document.querySelector('#verification-form'));
+});
+
+test('activities provide readable books, playable music, and manually recorded walking time',async()=>{
+ const w=await app(),d=w.document,email='ui.wellness@gmail.com';click(w,'[data-action="roles"]');click(w,'[data-action="register"]');
+ for(const [name,value] of Object.entries({name:'Wellness Patient',email,age:'12',password:'testpass123'}))fill(w,`[name="${name}"]`,value);submit(w,'#register-form');await confirmUiEmail(w,email);await until(()=>d.querySelector('[data-action=start-exercise]'),'wellness assessment choice');click(w,'[data-action=start-exercise]');await until(()=>d.body.textContent.includes('Question 1 of 10'),'wellness patient verified');
+ click(w,'[data-action="exit-test"]');click(w,'[data-action="confirm-exit"]');click(w,'.side-nav [data-nav="activities"]');
+ assert.equal(d.querySelectorAll('[data-book]').length,3);assert.equal(d.querySelectorAll('[data-track]').length,3);click(w,'[data-book="garden"]');assert.match(d.body.textContent,/The Open Gate/);click(w,'[data-chapter="1"]');assert.match(d.body.textContent,/A Place to Sit/);click(w,'[data-chapter="2"]');click(w,'[data-action="finish-reading"]');await until(()=>d.body.textContent.includes('1/4 completed today'),'reading saved');
+ click(w,'[data-track="piano"]');await until(()=>d.querySelector('[data-track="piano"]').textContent==='Pause','music playing');assert.equal(w.audioPlayCount,1);assert.match(w.lastPlayedAudio.src,/quiet-piano.wav$/);
+ const volume=d.querySelector('#music-volume');volume.value='20';volume.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(w.lastPlayedAudio.volume,0.2);click(w,'[data-track="piano"]');await until(()=>d.querySelector('[data-track="piano"]').textContent==='Play','music paused');
+ click(w,'[data-action="log-walk"]');fill(w,'#walk-form [name="minutes"]','17');fill(w,'#walk-form [name="time"]','09:30');submit(w,'#walk-form');await until(()=>d.body.textContent.includes('17 minutes recorded today')&&!d.querySelector('#modal').open,'walk saved');
+ const state=await (await w.fetch('/api/state')).json(),walks=Object.values(state.state.walks).flat();assert.equal(walks.length,1);assert.equal(walks[0].minutes,17);assert.equal(walks[0].time,'09:30');
+ click(w,'[data-action="log-walk"]');click(w,'[data-delete-walk]');await until(()=>!d.querySelector('[data-delete-walk]'),'walk removed');assert.match(d.body.textContent,/Enter your walking time manually/);click(w,'[data-action="close-modal"]');
+ click(w,'.research-shortcut');assert.match(d.body.textContent,/Research use only/);assert.match(d.body.textContent,/not uploaded to the server/);
+ const file=new w.File(['not an image'],'unsafe.svg',{type:'image/svg+xml'}),input=d.querySelector('#mri-image');Object.defineProperty(input,'files',{value:[file]});input.dispatchEvent(new w.Event('change',{bubbles:true}));await until(()=>d.querySelector('.form-error').textContent.includes('Choose a PNG'),'invalid MRI file');
+});
+
+
+test('documented MMSE questionnaire runs the trained model and restores separate research history',async()=>{
+ const w=await app(),d=w.document;
+ fill(w,'#login-form [name="email"]','ui.patient@gmail.com');fill(w,'#login-form [name="password"]','securepass123');submit(w,'#login-form');await until(()=>d.querySelector('.shell'),'patient login');
+ click(w,'.side-nav [data-nav="test"]');assert.match(d.body.textContent,/Choose the assessment/);click(w,'[data-action="cognitive"]');assert.ok(d.querySelector('#cognitive-form'));
+ for(const [name,value] of Object.entries({age:'75',education:'4',mmse:'27'}))fill(w,`#cognitive-form [name="${name}"]`,value);
+ d.querySelector('#cognitive-form [name="documented"]').checked=true;submit(w,'#cognitive-form');await until(()=>d.querySelector('.cognitive-result'),'model result');
+ assert.match(d.body.textContent,/EXPERIMENTAL MODEL OUTPUT/);assert.match(d.body.textContent,/66.0%/);assert.match(d.body.textContent,/Mild and moderate cannot be distinguished/);
+ const stored=(await(await w.fetch('/api/state')).json()).state;assert.equal(stored.cognitiveTests.length,1);assert.equal(stored.cognitiveTests[0].inputs.mmse,27);assert.equal(stored.tests.length,1);
+ const label=stored.cognitiveTests[0].label;click(w,'[data-action="progress"]');assert.match(d.body.textContent,/Documented MMSE research history/);click(w,'[data-cognitive-result]');assert.match(d.body.textContent,new RegExp(label));
+ click(w,'[data-action="cognitive"]');for(const [name,value] of Object.entries({age:'12',education:'2',mmse:'27'}))fill(w,`#cognitive-form [name="${name}"]`,value);d.querySelector('[name="documented"]').checked=true;submit(w,'#cognitive-form');await until(()=>d.querySelector('.form-error').textContent.includes('No research estimate'),'outside cohort age');assert.equal(d.querySelector('[name="age"]').value,'12');
+});

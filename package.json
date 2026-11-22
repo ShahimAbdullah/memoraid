@@ -1,0 +1,24 @@
+{
+  "name": "memoraid",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Memoraid cognitive care academic prototype",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check server.mjs && node --check public/app.js && node --check microsoft-mail.mjs && node --check email-transport.mjs && node --check setup-microsoft-mail.mjs && node --check email-setup/setup.js && node --check public/mri-inference.js && node --check public/wellness-content.js && node --check public/cognitive-inference.js",
+    "email:setup": "node setup-microsoft-mail.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0"
+  },
+  "dependencies": {
+    "@azure/msal-node": "^7.1.2",
+    "libphonenumber-js": "^1.13.15",
+    "nodemailer": "^10.1.0"
+  }
+}

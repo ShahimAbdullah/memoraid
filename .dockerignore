@@ -1,0 +1,14 @@
+tools
+node_modules
+data
+mobile
+tests
+*.zip
+.git
+.env
+
+.venv
+.cache
+ai/data
+ai/output
+*.apk

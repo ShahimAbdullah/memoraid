@@ -1,0 +1,31 @@
+services:
+  app:
+    build: .
+    environment:
+      APP_URL: https://${DOMAIN:?Set DOMAIN to your configured public hostname}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST for password reset email}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM for password reset email}
+    restart: unless-stopped
+    volumes:
+      - memoraid-data:/data
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to your configured public hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+volumes:
+  memoraid-data:
+  caddy-data:
+  caddy-config:

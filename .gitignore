@@ -1,0 +1,16 @@
+data/
+tools/
+node_modules/
+mobile/.dart_tool/
+mobile/build/
+mobile/android/local.properties
+.env
+*.zip
+ai/output/
+ai/__pycache__/
+mobile/.runner-template/
+.venv/
+.cache/
+ai/data/
+*.apk
+mobile/android/.gradle/
