@@ -1,6 +1,6 @@
 (function(root){
  'use strict';
- const classes=['no_dementia','dementia'];
+ const classes=['nondemented','demented'];
  const variantFeatures={clinical:['Sex','Age','EDUC','MMSE'],clinical_mri:['Sex','Age','EDUC','MMSE','eTIV','nWBV']};
  const inputKeys={Sex:'sex',Age:'age',EDUC:'educationYears',MMSE:'mmse',eTIV:'etiv',nWBV:'nwbv'};
  const fail=(message,status)=>Object.assign(new Error(message),{status});

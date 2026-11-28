@@ -1,0 +1,50 @@
+(function(root){
+ 'use strict';
+ // Shared by the server (missed-dose alerts) and the browser (timetable, reminders), so both agree on schedules.
+ const TIME_ZONE='Asia/Karachi';
+ const MISSED_AFTER_MINUTES=60;
+ const MEALS={before:'Before meal',after:'After meal',with:'With meal',any:''};
+ const DAY_NAMES=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+ const isTime=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+ const isDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T00:00:00Z'));
+ const minutes=t=>{const [h,m]=t.split(':').map(Number);return h*60+m;};
+ function localNow(date=new Date()){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(p=>[p.type,p.value]));
+  return {date:`${parts.year}-${parts.month}-${parts.day}`,time:`${parts.hour}:${parts.minute}`};
+ }
+ function addDays(date,n){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+ const weekday=date=>new Date(date+'T00:00:00Z').getUTCDay();
+ // Older reminders stored a single `time` and a `taken` list of dates; read them as one daily dose.
+ function times(m){return (Array.isArray(m.times)&&m.times.length?m.times:[m.time]).filter(isTime).sort();}
+ function days(m){return Array.isArray(m.days)&&m.days.length?m.days:[0,1,2,3,4,5,6];}
+ function takenAt(m,date,time){
+  const logged=m.doses?.[date]?.[time];if(logged)return logged;
+  if(!m.doses&&Array.isArray(m.taken)&&m.taken.includes(date)&&time===times(m)[0])return date+'T'+time;
+  return '';
+ }
+ function scheduledOn(m,date){
+  if(m.startDate&&date<m.startDate)return false;
+  if(m.endDate&&date>m.endDate)return false;
+  if(m.createdAt&&date<localNow(new Date(m.createdAt)).date)return false;
+  return days(m).includes(weekday(date));
+ }
+ function addedAfter(m,date,time){if(!m.createdAt)return false;const created=localNow(new Date(m.createdAt));return date===created.date&&time<=created.time;}
+ function status(m,date,time,now=localNow()){
+  if(takenAt(m,date,time))return 'taken';
+  // A dose whose time had already passed when the medicine was added is never counted as missed.
+  if(addedAfter(m,date,time))return 'pending';
+  if(date<now.date||(date===now.date&&minutes(now.time)-minutes(time)>MISSED_AFTER_MINUTES))return 'missed';
+  return 'pending';
+ }
+ function slot(time){const h=Number(time.slice(0,2));return h<12?'Morning':h<17?'Afternoon':'Night';}
+ function dosesOn(medicines,date,now=localNow()){
+  return (medicines||[]).filter(m=>scheduledOn(m,date)).flatMap(m=>times(m).filter(time=>date>=now.date||takenAt(m,date,time)||!addedAfter(m,date,time)).map(time=>({medicine:m,time,slot:slot(time),status:status(m,date,time,now),takenAt:takenAt(m,date,time)}))).sort((a,b)=>a.time.localeCompare(b.time)||a.medicine.name.localeCompare(b.medicine.name));
+ }
+ function completion(medicines,date,now=localNow()){
+  const doses=dosesOn(medicines,date,now),taken=doses.filter(d=>d.status==='taken').length,missed=doses.filter(d=>d.status==='missed').length;
+  return {total:doses.length,taken,missed,pending:doses.length-taken-missed,percent:doses.length?Math.round(taken/doses.length*100):null};
+ }
+ function lowStock(m){return Number.isFinite(m.quantity)&&m.quantity<=(Number.isFinite(m.lowStock)?m.lowStock:5);}
+ function activeNames(medicines,date=localNow().date){return [...new Set((medicines||[]).filter(m=>!m.endDate||m.endDate>=date).map(m=>m.name.trim().toLowerCase()))].sort();}
+ root.MemoraidMedicine={TIME_ZONE,MISSED_AFTER_MINUTES,MEALS,DAY_NAMES,isTime,isDate,minutes,localNow,addDays,weekday,times,days,takenAt,scheduledOn,status,slot,dosesOn,completion,lowStock,activeNames};
+})(typeof window==='object'?window:globalThis);

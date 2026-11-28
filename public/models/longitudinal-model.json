@@ -1,12 +1,12 @@
 {
   "format": "memoraid-longitudinal-logistic-v1",
   "classes": [
-    "no_dementia",
-    "dementia"
+    "nondemented",
+    "demented"
   ],
   "labels": [
-    "No dementia category (CDR 0)",
-    "Dementia category (CDR 0.5 or higher)"
+    "Nondemented",
+    "Demented"
   ],
   "variants": {
     "clinical": {
@@ -17,29 +17,29 @@
         "MMSE"
       ],
       "weights": [
-        1.4267471153650537,
-        -0.012745422088027054,
-        -0.12606995723022058,
-        -0.8641790115892344
+        1.1425009360384974,
+        -0.012173358729512796,
+        -0.06102290930014794,
+        -0.7319126099946487
       ],
-      "bias": 26.504563953336678,
-      "selected_C": 10,
+      "bias": 21.740788583804434,
+      "selected_C": 1,
       "validation_trials": [
         {
           "C": 0.01,
-          "cv_balanced_accuracy": 0.7394344147870433
+          "cv_balanced_accuracy": 0.7647425299099218
         },
         {
           "C": 0.1,
-          "cv_balanced_accuracy": 0.7555634470451078
+          "cv_balanced_accuracy": 0.7881932939167129
         },
         {
           "C": 1,
-          "cv_balanced_accuracy": 0.7822341677364142
+          "cv_balanced_accuracy": 0.812545808162054
         },
         {
           "C": 10,
-          "cv_balanced_accuracy": 0.7926766822111868
+          "cv_balanced_accuracy": 0.812545808162054
         }
       ],
       "ranges": {
@@ -61,49 +61,49 @@
         ]
       },
       "metrics": {
-        "accuracy": 0.8651685393258427,
-        "balanced_accuracy": 0.8625508130081301,
-        "macro_f1": 0.8637755102040816,
-        "roc_auc": 0.9128556910569106,
-        "sensitivity": 0.8292682926829268,
-        "specificity": 0.8958333333333334,
-        "test_visits": 89,
+        "accuracy": 0.8297872340425532,
+        "balanced_accuracy": 0.8148496240601504,
+        "macro_f1": 0.8199233716475096,
+        "roc_auc": 0.9031954887218044,
+        "sensitivity": 0.7368421052631579,
+        "specificity": 0.8928571428571429,
+        "test_visits": 94,
         "test_participants": 38,
         "confusion_matrix": [
           [
-            43,
-            5
+            50,
+            6
           ],
           [
-            7,
-            34
+            10,
+            28
           ]
         ],
         "classification_report": {
-          "no_dementia": {
-            "precision": 0.86,
-            "recall": 0.8958333333333334,
-            "f1-score": 0.8775510204081632,
-            "support": 48.0
+          "nondemented": {
+            "precision": 0.8333333333333334,
+            "recall": 0.8928571428571429,
+            "f1-score": 0.8620689655172413,
+            "support": 56.0
           },
-          "dementia": {
-            "precision": 0.8717948717948718,
-            "recall": 0.8292682926829268,
-            "f1-score": 0.85,
-            "support": 41.0
+          "demented": {
+            "precision": 0.8235294117647058,
+            "recall": 0.7368421052631579,
+            "f1-score": 0.7777777777777778,
+            "support": 38.0
           },
-          "accuracy": 0.8651685393258427,
+          "accuracy": 0.8297872340425532,
           "macro avg": {
-            "precision": 0.8658974358974358,
-            "recall": 0.8625508130081301,
-            "f1-score": 0.8637755102040816,
-            "support": 89.0
+            "precision": 0.8284313725490196,
+            "recall": 0.8148496240601504,
+            "f1-score": 0.8199233716475096,
+            "support": 94.0
           },
           "weighted avg": {
-            "precision": 0.865433592624604,
-            "recall": 0.8651685393258427,
-            "f1-score": 0.8648589772987846,
-            "support": 89.0
+            "precision": 0.8293700458906967,
+            "recall": 0.8297872340425532,
+            "f1-score": 0.8279938045161815,
+            "support": 94.0
           }
         }
       }
@@ -118,31 +118,31 @@
         "nWBV"
       ],
       "weights": [
-        1.7684386773534024,
-        -0.11071991532512358,
-        -0.16183733074864196,
-        -0.9203523335690351,
-        -0.0031900385939266384,
-        -33.291475983392594
+        1.4715265616892004,
+        -0.10045006764307597,
+        -0.06378307277124329,
+        -0.9056629729038026,
+        -0.002766844909253372,
+        -29.4522588500499
       ],
-      "bias": 65.20026680755637,
+      "bias": 59.150042015242946,
       "selected_C": 10,
       "validation_trials": [
         {
           "C": 0.01,
-          "cv_balanced_accuracy": 0.7788617720275086
+          "cv_balanced_accuracy": 0.7795447478504036
         },
         {
           "C": 0.1,
-          "cv_balanced_accuracy": 0.8123498836284562
+          "cv_balanced_accuracy": 0.798356616215275
         },
         {
           "C": 1,
-          "cv_balanced_accuracy": 0.8164541439312134
+          "cv_balanced_accuracy": 0.8077806930404023
         },
         {
           "C": 10,
-          "cv_balanced_accuracy": 0.8213936600602456
+          "cv_balanced_accuracy": 0.8158452091694346
         }
       ],
       "ranges": {
@@ -172,71 +172,71 @@
         ]
       },
       "metrics": {
-        "accuracy": 0.8202247191011236,
-        "balanced_accuracy": 0.8208841463414633,
-        "macro_f1": 0.8196555217831814,
-        "roc_auc": 0.9095528455284552,
-        "sensitivity": 0.8292682926829268,
-        "specificity": 0.8125,
-        "test_visits": 89,
+        "accuracy": 0.8297872340425532,
+        "balanced_accuracy": 0.8359962406015038,
+        "macro_f1": 0.8269673262770364,
+        "roc_auc": 0.8989661654135339,
+        "sensitivity": 0.868421052631579,
+        "specificity": 0.8035714285714286,
+        "test_visits": 94,
         "test_participants": 38,
         "confusion_matrix": [
           [
-            39,
-            9
+            45,
+            11
           ],
           [
-            7,
-            34
+            5,
+            33
           ]
         ],
         "classification_report": {
-          "no_dementia": {
-            "precision": 0.8478260869565217,
-            "recall": 0.8125,
-            "f1-score": 0.8297872340425532,
-            "support": 48.0
+          "nondemented": {
+            "precision": 0.9,
+            "recall": 0.8035714285714286,
+            "f1-score": 0.8490566037735849,
+            "support": 56.0
           },
-          "dementia": {
-            "precision": 0.7906976744186046,
-            "recall": 0.8292682926829268,
-            "f1-score": 0.8095238095238095,
-            "support": 41.0
+          "demented": {
+            "precision": 0.75,
+            "recall": 0.868421052631579,
+            "f1-score": 0.8048780487804879,
+            "support": 38.0
           },
-          "accuracy": 0.8202247191011236,
+          "accuracy": 0.8297872340425532,
           "macro avg": {
-            "precision": 0.8192618806875631,
-            "recall": 0.8208841463414633,
-            "f1-score": 0.8196555217831814,
-            "support": 89.0
+            "precision": 0.825,
+            "recall": 0.8359962406015038,
+            "f1-score": 0.8269673262770364,
+            "support": 94.0
           },
           "weighted avg": {
-            "precision": 0.8215085036525376,
-            "recall": 0.8202247191011236,
-            "f1-score": 0.8204523980283005,
-            "support": 89.0
+            "precision": 0.8393617021276596,
+            "recall": 0.8297872340425532,
+            "f1-score": 0.8311971879253116,
+            "support": 94.0
           }
         }
       }
     }
   },
   "metadata": {
-    "id": "oasis2-longitudinal-logistic-v1",
-    "created_at": "2026-11-28T15:15:36.518850+00:00",
+    "id": "oasis2-demented-logistic-v2",
+    "created_at": "2026-11-28T17:36:01.942975+00:00",
     "source": {
       "dataset": "OASIS-2 longitudinal clinical and MRI summary (supplied as dementia_dataset.csv)",
       "official_source": "https://sites.wustl.edu/oasisbrains/home/oasis-2/",
       "sha256": "00c4bccbe1c6e378b87c4c89f38a0f2d3f662f7b7f710fe2fa8ed1a3b62841a6"
     },
-    "target": "Clinical Dementia Rating at the same visit: 0 versus 0.5 or higher",
+    "target": "Demented vs Nondemented at the visit, from the Group column; Converted participants labelled by CDR at that visit (0 -> Nondemented, >=0.5 -> Demented)",
     "clinically_validated": false,
     "intended_use": "research classification from documented clinical measures, optionally with MRI volumetrics",
     "source_rows": 373,
     "eligible_visits": 371,
     "participants": 150,
-    "train_visits": 282,
+    "train_visits": 277,
     "train_participants": 112,
-    "holdout_visits": 89,
+    "holdout_visits": 94,
     "holdout_participants": 38,
     "cdr_counts": {
       "0.0": 206,
@@ -249,7 +249,11 @@
       "Demented": 144,
       "Converted": 37
     },
-    "split": "fixed 75/25 participant-level holdout stratified by ever-CDR>=0.5, seed 42; every visit of a participant stays on one side",
+    "label_counts": {
+      "nondemented": 208,
+      "demented": 163
+    },
+    "split": "fixed 75/25 participant-level holdout stratified by ever-Demented, seed 42; every visit of a participant stays on one side",
     "validation": "four-fold StratifiedGroupKFold by participant within training participants, selecting C by balanced accuracy",
     "excluded_inputs": {
       "CDR": "it is the label",
@@ -260,8 +264,8 @@
     "limitations": [
       "Small single-site research cohort of 150 older adults; no external or clinical validation.",
       "Repeated visits of the same people are correlated; holdout is by participant but still small.",
-      "Predicts the CDR category at the time of the measurements, not future risk.",
-      "CDR 0.5, 1 and 2 are combined; the model cannot grade severity.",
+      "Predicts Demented vs Nondemented at the time of the measurements, not future conversion risk.",
+      "Very mild, mild and moderate dementia are combined; the model cannot grade severity.",
       "Requires a documented MMSE total; the app memory exercise is not an MMSE.",
       "MRI inputs must come from a volumetric report using OASIS-style eTIV and nWBV definitions.",
       "Do not apply outside the observed input ranges."

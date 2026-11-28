@@ -1,6 +1,7 @@
 import http from 'node:http';
 import './public/cognitive-inference.js';
 import './public/longitudinal-inference.js';
+import './public/medicine-schedule.js';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, existsSync, writeFileSync} from 'node:fs';
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS links(caregiver TEXT REFERENCES users(id),patient TEX
 CREATE TABLE IF NOT EXISTS records(user_id TEXT PRIMARY KEY REFERENCES users(id),body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assessments(id TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id),started INTEGER,used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS password_resets(hash TEXT PRIMARY KEY,user_id TEXT UNIQUE REFERENCES users(id),expires INTEGER);
+CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY,patient TEXT REFERENCES users(id),mime TEXT NOT NULL,data BLOB NOT NULL,created INTEGER);
 CREATE TABLE IF NOT EXISTS email_verifications(user_id TEXT PRIMARY KEY REFERENCES users(id),hash TEXT UNIQUE,expires INTEGER,sent_at INTEGER,verified_at INTEGER);`);
 const resetOrigin=new URL(process.env.APP_URL||`http://localhost:${process.env.PORT||3000}`).origin;
 if(process.env.NODE_ENV==='production'&&(!process.env.SMTP_HOST||!process.env.MAIL_FROM||!process.env.APP_URL||!resetOrigin.startsWith('https://')))throw new Error('Production requires HTTPS APP_URL, SMTP_HOST and MAIL_FROM for email delivery.');
@@ -66,9 +68,40 @@ function contactNumber(value,country='PK',label='phone number'){
  if(!isSupportedCountry(country)||raw.length>80||!/^\+?[0-9\s().-]+$/.test(raw))fail(400,message);
  const number=parsePhoneNumberFromString(raw,{defaultCountry:country,extract:false});if(!number?.isValid()||number.ext)fail(400,message);return number.number;
 }
+const Med=globalThis.MemoraidMedicine;
+const optionalDate=(v,label)=>{const d=text(v,10);if(d&&!Med.isDate(d))fail(400,'Enter a valid '+label+'.');return d;};
+const optionalNumber=(v,label,min,max,integer=true)=>{if(v===undefined||v===null||String(v).trim()==='')return null;const n=Number(v);if(!Number.isFinite(n)||n<min||n>max||(integer&&!Number.isInteger(n)))fail(400,'Enter a valid '+label+'.');return n;};
+function ownImage(patient,id){if(!id)return '';const row=db.prepare('SELECT patient FROM images WHERE id=?').get(text(id,64));if(!row||row.patient!==patient)fail(400,'Image not found. Upload it again.');return text(id,64);}
+function medicineFields(b,patient){
+ const name=text(b.name),rawTimes=Array.isArray(b.times)?b.times:[b.time,b.time2,b.time3];
+ const times=[...new Set(rawTimes.map(t=>text(t,5)).filter(Boolean))].sort();
+ if(!name||!times.length||!times.every(Med.isTime)||times.length>6)fail(400,'Enter a medicine name and valid time.');
+ const days=Array.isArray(b.days)?[...new Set(b.days.map(Number))].sort():[0,1,2,3,4,5,6];
+ if(!days.length||!days.every(d=>Number.isInteger(d)&&d>=0&&d<=6))fail(400,'Choose at least one day of the week.');
+ const startDate=optionalDate(b.startDate,'start date'),endDate=optionalDate(b.endDate,'end date');
+ if(startDate&&endDate&&endDate<startDate)fail(400,'The end date must be on or after the start date.');
+ const meal=['before','after','with','any'].includes(b.meal)?b.meal:'any';
+ return {name,dose:text(b.dose,80),times,time:times[0],days,startDate,endDate,meal,purpose:text(b.purpose,200),instructions:text(b.instructions,400),sideEffects:text(b.sideEffects,400),
+  quantity:optionalNumber(b.quantity,'remaining quantity',0,10000),perDose:optionalNumber(b.perDose,'amount per dose',0.25,100,false)??1,lowStock:optionalNumber(b.lowStock,'low-stock level',0,1000)??5,
+  refillDate:optionalDate(b.refillDate,'refill date'),renewalDate:optionalDate(b.renewalDate,'prescription renewal date'),imageId:ownImage(patient,b.imageId)};
+}
+function pushAlert(s,alert){s.alerts.push({id:randomUUID(),at:new Date().toISOString(),acknowledged:false,...alert});if(s.alerts.length>300)s.alerts=s.alerts.slice(-300);}
+// Creates missed-dose, low-stock, refill and renewal alerts once each. Returns true when the record changed.
+function medicineAlerts(s,patientName){
+ const now=Med.localNow(),soon=Med.addDays(now.date,2);let changed=false;s.medicineAlerted||={};
+ const once=(key,alert)=>{if(s.medicineAlerted[key])return;s.medicineAlerted[key]=now.date;pushAlert(s,alert);changed=true;};
+ for(const dose of Med.dosesOn(s.medicines,now.date,now))if(dose.status==='missed')once(`missed|${now.date}|${dose.medicine.id}|${dose.time}`,{type:'medicine-missed',message:`${patientName} has not taken ${dose.medicine.name}${dose.medicine.dose?' ('+dose.medicine.dose+')':''} due at ${dose.time}.`});
+ for(const m of s.medicines||[]){
+  if(m.refillDate&&m.refillDate<=soon)once(`refill|${m.id}|${m.refillDate}`,{type:'medicine-refill',message:`Refill ${m.name} for ${patientName} by ${m.refillDate}.`});
+  if(m.renewalDate&&m.renewalDate<=soon)once(`renewal|${m.id}|${m.renewalDate}`,{type:'medicine-renewal',message:`Renew the prescription for ${m.name} (${patientName}) by ${m.renewalDate}.`});
+ }
+ const cutoff=Med.addDays(now.date,-14);for(const [key,date] of Object.entries(s.medicineAlerted))if(date<cutoff){delete s.medicineAlerted[key];changed=true;}
+ return changed;
+}
+function deleteImage(id){if(id)db.prepare('DELETE FROM images WHERE id=?').run(id);}
 const authRates=new Map();
 function throttle(req,bucket='auth'){const key=bucket+':'+req.socket.remoteAddress; const x=authRates.get(key)||{n:0,at:Date.now()}; if(Date.now()-x.at>900000){x.n=0;x.at=Date.now();} if(++x.n>40) fail(429,'Too many attempts. Try again in 15 minutes.'); authRates.set(key,x);}
-async function body(req){let s='';for await(const c of req){s+=c;if(s.length>64000)fail(413,'Request too large.');}try{return JSON.parse(s||'{}');}catch{fail(400,'Invalid JSON.');}}
+async function body(req,limit=64000){let s='';for await(const c of req){s+=c;if(s.length>limit)fail(413,'Request too large.');}try{return JSON.parse(s||'{}');}catch{fail(400,'Invalid JSON.');}}
 function patientTarget(u,id){if(u.role==='patient'){if(id&&id!==u.id)fail(403,'Access denied.');return u.id;}if(!id||!db.prepare('SELECT 1 FROM links WHERE caregiver=? AND patient=?').get(u.id,id))fail(403,'Link a patient first.');return id;}
 function patientOnly(u){if(u.role!=='patient')fail(403,'This action belongs to the patient.');}
 function response(res,status,data,headers={}){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store',...headers});res.end(JSON.stringify(data));}
@@ -89,7 +122,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const requestOrigin=`${process.env.NODE_ENV==='production'?'https':'http'}://${req.headers.host}`;
   if(req.method!=='GET'&&req.headers.origin&&req.headers.origin!==requestOrigin&&!(process.env.APP_URL&&req.headers.origin===resetOrigin))fail(403,'Origin denied.');
-  const b=req.method==='GET'?{}:await body(req);
+  const b=req.method==='GET'?{}:await body(req,path==='/api/image'?1600000:64000);
   if(path==='/api/register'&&req.method==='POST'){
    throttle(req); const email=String(b.email??'').trim().toLowerCase(),name=text(b.name),role=b.role;
    if(!validEmail(email))fail(400,'Enter the correct email.');
@@ -179,13 +212,14 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/api/state'&&req.method==='GET'){
    if(u.role==='patient'){
     const caregivers=db.prepare('SELECT u.id,u.name,u.phone FROM users u JOIN links l ON l.caregiver=u.id WHERE l.patient=?').all(u.id);
-    return response(res,200,{state:record(u.id),caregivers,patients:[]});
+    const own=record(u.id);if(medicineAlerts(own,u.name))save(u.id,own);
+    return response(res,200,{state:own,caregivers,patients:[]});
    }
-   const patients=db.prepare('SELECT u.* FROM users u JOIN links l ON l.patient=u.id WHERE l.caregiver=?').all(u.id).map(p=>({user:{id:p.id,name:p.name,age:p.age,phone:p.phone},state:record(p.id)}));
+   const patients=db.prepare('SELECT u.* FROM users u JOIN links l ON l.patient=u.id WHERE l.caregiver=?').all(u.id).map(p=>{const ps=record(p.id);if(medicineAlerts(ps,p.name))save(p.id,ps);return {user:{id:p.id,name:p.name,age:p.age,phone:p.phone,emergency:p.emergency},state:ps};});
    return response(res,200,{state:record(u.id),patients,caregivers:[]});
   }
   if(path==='/api/settings'&&req.method==='PATCH'){
-   const s=record(u.id);s.settings={notifications:b.notifications===true,largeText:b.largeText===true,language:b.language==='ur'?'ur':'en'};save(u.id,s);return response(res,200,{ok:true});
+   const s=record(u.id);s.settings={notifications:b.notifications===true,largeText:b.largeText===true,language:b.language==='ur'?'ur':'en',voiceReminders:b.voiceReminders!==false};save(u.id,s);return response(res,200,{ok:true});
   }
   if(path==='/api/assessment/start'&&req.method==='POST'){patientOnly(u);const id=randomUUID();db.prepare('INSERT INTO assessments VALUES(?,?,?,0)').run(id,u.id,Date.now());return response(res,200,{id});}
   if(path==='/api/cognitive-assessment'&&req.method==='POST'){
@@ -208,12 +242,58 @@ const server=http.createServer(async(req,res)=>{
    return response(res,201,{result});
   }
   if(path==='/api/medicine'&&req.method==='POST'){
-   const id=patientTarget(u,b.patient),s=record(id);if(!text(b.name)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time))fail(400,'Enter a medicine name and valid time.');
-   s.medicines.push({id:randomUUID(),name:text(b.name),dose:text(b.dose,80),time:b.time,taken:[]});save(id,s);return response(res,201,{ok:true});
+   const id=patientTarget(u,b.patient),s=record(id);
+   const fields=medicineFields(b,id),medicine={id:randomUUID(),...fields,taken:[],doses:{},createdAt:new Date().toISOString(),createdBy:u.name};s.medicines.push(medicine);save(id,s);return response(res,201,{ok:true,id:medicine.id});
   }
-  if(path==='/api/medicine'&&req.method==='DELETE'){const id=patientTarget(u,b.patient),s=record(id);s.medicines=s.medicines.filter(m=>m.id!==b.id);save(id,s);return response(res,200,{ok:true});}
+  if(path==='/api/medicine'&&req.method==='PUT'){
+   const id=patientTarget(u,b.patient),s=record(id),m=s.medicines.find(x=>x.id===b.id);if(!m)fail(404,'Medicine not found.');
+   const fields=medicineFields(b,id);if(m.imageId&&m.imageId!==fields.imageId)deleteImage(m.imageId);Object.assign(m,fields);if(!Med.lowStock(m))delete m.lowStockAlerted;save(id,s);return response(res,200,{ok:true});
+  }
+  if(path==='/api/medicine'&&req.method==='DELETE'){const id=patientTarget(u,b.patient),s=record(id),m=s.medicines.find(x=>x.id===b.id);if(m)deleteImage(m.imageId);s.medicines=s.medicines.filter(m=>m.id!==b.id);save(id,s);return response(res,200,{ok:true});}
+  if(path==='/api/medicine/dose'&&req.method==='POST'){
+   patientOnly(u);const s=record(u.id),m=s.medicines.find(x=>x.id===b.id),now=Med.localNow(),date=now.date,time=text(b.time,5);if(!m)fail(404,'Medicine not found.');
+   if(!Med.times(m).includes(time)||!Med.scheduledOn(m,date))fail(400,'This dose is not scheduled today.');
+   if(!m.doses){m.doses={};for(const d of m.taken||[])(m.doses[d]||={})[Med.times(m)[0]]=d+'T'+Med.times(m)[0];}
+   m.doses[date]||={};const wasTaken=Boolean(m.doses[date][time]),step=m.perDose??1;
+   if(wasTaken){delete m.doses[date][time];if(Number.isFinite(m.quantity))m.quantity+=step;}
+   else{m.doses[date][time]=new Date().toISOString();if(Number.isFinite(m.quantity))m.quantity=Math.max(0,Math.round((m.quantity-step)*100)/100);pushAlert(s,{type:'medicine-taken',info:true,message:`${u.name} took ${m.name}${m.dose?' ('+m.dose+')':''} due at ${time}.`});}
+   if(!Object.keys(m.doses[date]).length)delete m.doses[date];
+   m.taken=Object.keys(m.doses).sort();
+   if(Med.lowStock(m)&&!m.lowStockAlerted){m.lowStockAlerted=true;pushAlert(s,{type:'medicine-stock',message:`Low stock: ${m.name} has ${m.quantity} left for ${u.name}. Arrange a refill.`});}
+   if(!Med.lowStock(m))delete m.lowStockAlerted;
+   save(u.id,s);return response(res,200,{ok:true,taken:!wasTaken,quantity:m.quantity??null});
+  }
+  if(path==='/api/image'&&req.method==='POST'){
+   const id=patientTarget(u,b.patient),match=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data??''));if(!match)fail(400,'Choose a JPEG, PNG, or WebP image.');
+   const bytes=Buffer.from(match[2],'base64'),mime=match[1];if(!bytes.length||bytes.length>1200000)fail(413,'The image is too large. Choose a smaller photo.');
+   const magic={'image/jpeg':[0xff,0xd8,0xff],'image/png':[0x89,0x50,0x4e,0x47],'image/webp':[0x52,0x49,0x46,0x46]}[mime];if(!magic.every((v,i)=>bytes[i]===v))fail(400,'The file is not a valid image.');
+   const imageId=randomUUID();db.prepare('INSERT INTO images VALUES(?,?,?,?,?)').run(imageId,id,mime,bytes,Date.now());return response(res,201,{id:imageId});
+  }
+  if(path==='/api/image'&&req.method==='GET'){
+   const row=db.prepare('SELECT * FROM images WHERE id=?').get(text(url.searchParams.get('id'),64));if(!row)fail(404,'Image not found.');patientTarget(u,row.patient);
+   res.writeHead(200,{'Content-Type':row.mime,'Content-Length':row.data.length,'Cache-Control':'private, max-age=86400','X-Content-Type-Options':'nosniff'});return res.end(Buffer.from(row.data));
+  }
+  if(path==='/api/prescription'&&req.method==='POST'){
+   const id=patientTarget(u,b.patient),s=record(id),imageId=ownImage(id,b.imageId);if(!imageId)fail(400,'Upload a prescription photo.');
+   s.prescriptions||=[];if(s.prescriptions.length>=30)fail(400,'Remove an older prescription before adding another.');
+   s.prescriptions.push({id:randomUUID(),imageId,note:text(b.note,200),at:new Date().toISOString(),by:u.name});save(id,s);return response(res,201,{ok:true});
+  }
+  if(path==='/api/prescription'&&req.method==='DELETE'){
+   const id=patientTarget(u,b.patient),s=record(id),p=(s.prescriptions||[]).find(x=>x.id===b.id);if(!p)fail(404,'Prescription not found.');deleteImage(p.imageId);s.prescriptions=s.prescriptions.filter(x=>x.id!==b.id);save(id,s);return response(res,200,{ok:true});
+  }
+  if(path==='/api/doctor'&&req.method==='PUT'){
+   const id=patientTarget(u,b.patient),s=record(id),appointment=text(b.nextAppointment,16);
+   if(appointment&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(appointment))fail(400,'Enter a valid appointment date and time.');
+   s.doctor={name:text(b.name),phone:contactNumber(b.phone,b.phoneCountry,'doctor phone number'),clinic:text(b.clinic,160),nextAppointment:appointment};save(id,s);return response(res,200,{ok:true});
+  }
+  if(path==='/api/medicine/review'&&req.method==='POST'){
+   const id=patientTarget(u,b.patient),s=record(id);s.interactionReview={names:Med.activeNames(s.medicines),at:new Date().toISOString(),by:u.name,note:text(b.note,200)};save(id,s);return response(res,200,{ok:true});
+  }
   if(path==='/api/medicine/toggle'&&req.method==='POST'){
-   patientOnly(u);const s=record(u.id),m=s.medicines.find(m=>m.id===b.id);if(!m)fail(404,'Medicine not found.'); const day=today();m.taken=m.taken.includes(day)?m.taken.filter(d=>d!==day):[...m.taken,day];save(u.id,s);return response(res,200,{ok:true});
+   patientOnly(u);const s=record(u.id),m=s.medicines.find(m=>m.id===b.id);if(!m)fail(404,'Medicine not found.');const date=today(),time=Med.times(m)[0];
+   if(!m.doses){m.doses={};for(const d of m.taken||[])(m.doses[d]||={})[time]=d+'T'+time;}
+   if(m.doses[date]?.[time]){delete m.doses[date][time];if(!Object.keys(m.doses[date]).length)delete m.doses[date];}else (m.doses[date]||={})[time]=new Date().toISOString();
+   m.taken=Object.keys(m.doses).sort();save(u.id,s);return response(res,200,{ok:true});
   }
   if(path==='/api/walk'&&req.method==='POST'){
    patientOnly(u);const minutes=Number(b.minutes),time=text(b.time,5);if(!Number.isInteger(minutes)||minutes<1||minutes>1440)fail(400,'Enter walking time between 1 and 1440 whole minutes.');if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))fail(400,'Enter a valid start time.');

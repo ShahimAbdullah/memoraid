@@ -14,7 +14,7 @@ let ready=false;function asyncReady(){if(!ready)fetch(base+'/api/health').then((
 after(async()=>{for(const d of doms)d.window.close();child.kill();await new Promise(r=>child.once('exit',r));await rm(temp,{recursive:true,force:true});});
 async function app(url=base){const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8'),script=await readFile(new URL('../public/app.js',import.meta.url),'utf8');const dom=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});doms.push(dom);const w=dom.window;let cookie='';
  w.fetch=async(path,opts={})=>{const res=await fetch(base+path,{...opts,headers:{...opts.headers,Cookie:cookie}});const c=res.headers.get('set-cookie');if(c)cookie=c.split(';')[0];return res;};
- w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.scrollTo=()=>{};w.print=()=>{w.printed=true;};w.eval(await readFile(new URL('../node_modules/libphonenumber-js/bundle/libphonenumber-max.js',import.meta.url),'utf8'));w.eval(await (await fetch(base+'/phone-data.js')).text());w.HTMLElement.prototype.scrollIntoView=function(){};w.HTMLMediaElement.prototype.play=async function(){w.lastPlayedAudio=this;w.audioPlayCount=(w.audioPlayCount||0)+1;};w.HTMLMediaElement.prototype.pause=function(){w.audioPauseCount=(w.audioPauseCount||0)+1;};w.eval(await readFile(new URL('../public/wellness-content.js',import.meta.url),'utf8'));w.eval(await readFile(new URL('../public/mri-inference.js',import.meta.url),'utf8'));w.eval(script);await until(()=>w.document.querySelector(url.includes('#reset=')?'#reset-form':url.includes('#verify=')?'#verification-form, .shell':'#login-form'),'auth');return w;}
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.scrollTo=()=>{};w.print=()=>{w.printed=true;};w.eval(await readFile(new URL('../node_modules/libphonenumber-js/bundle/libphonenumber-max.js',import.meta.url),'utf8'));w.eval(await (await fetch(base+'/phone-data.js')).text());w.HTMLElement.prototype.scrollIntoView=function(){};w.HTMLMediaElement.prototype.play=async function(){w.lastPlayedAudio=this;w.audioPlayCount=(w.audioPlayCount||0)+1;};w.HTMLMediaElement.prototype.pause=function(){w.audioPauseCount=(w.audioPauseCount||0)+1;};w.eval(await readFile(new URL('../public/wellness-content.js',import.meta.url),'utf8'));w.eval(await readFile(new URL('../public/mri-inference.js',import.meta.url),'utf8'));w.eval(await readFile(new URL('../public/medicine-schedule.js',import.meta.url),'utf8'));w.eval(await readFile(new URL('../public/library-content.js',import.meta.url),'utf8'));w.eval(script);await until(()=>w.document.querySelector(url.includes('#reset=')?'#reset-form':url.includes('#verify=')?'#verification-form, .shell':'#login-form'),'auth');return w;}
 const click=(w,s)=>{const e=w.document.querySelector(s);assert.ok(e,'Missing '+s);e.click();};
 function fill(w,selector,value){const e=w.document.querySelector(selector);assert.ok(e,'Missing '+selector);e.value=value;}
 function submit(w,id){w.document.querySelector(id).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
@@ -36,10 +36,10 @@ test('real UI supports signup, assessment, medicine, games, settings, and logout
  assert.equal(d.querySelectorAll('.tile').length,6);assert.equal(d.querySelector('.tile[data-nav="settings"]'),null);
  click(w,'.tile[data-nav="medicine"]');click(w,'[data-action="add-medicine"]');fill(w,'#medicine-form [name="name"]','UI Vitamin');fill(w,'#medicine-form [name="time"]','08:00');submit(w,'#medicine-form');
  await until(()=>d.body.textContent.includes('UI Vitamin')&&!d.querySelector('#modal').open,'medicine saved');click(w,'[data-medicine]');await until(()=>d.querySelector('[data-medicine]')?.textContent==='Undo','taken');
- click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');click(w,'[data-game="attention"]');const symbols=[...d.querySelectorAll('[data-odd]')];const odd=symbols.find(e=>e.textContent==='🌼');assert.ok(odd);odd.click();assert.match(d.body.textContent,/Well done/);click(w,'[data-action="finish-game"]');await until(()=>d.body.textContent.includes('1/4 completed'),'game completion saved');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');click(w,'[data-game="attention"]');const symbols=[...d.querySelectorAll('[data-odd]')];const counts=symbols.reduce((m,e)=>m.set(e.textContent,(m.get(e.textContent)||0)+1),new Map());assert.equal(counts.size,2);const minority=[...counts].sort((x,y)=>x[1]-y[1])[0][0];assert.ok(counts.get(minority)>=1&&counts.get(minority)<=4);for(let n=0;n<4&&!d.body.textContent.includes('Well done');n++)[...d.querySelectorAll('[data-odd]:not([disabled])')].find(e=>e.textContent===minority).click();assert.match(d.body.textContent,/Well done/);click(w,'[data-action="finish-game"]');await until(()=>d.body.textContent.includes('1/4 completed'),'game completion saved');
  click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');click(w,'[data-game="sequence"]');const seq=d.querySelector('.code').textContent.replace(/ · /g,' ');click(w,'[data-action="hide-game"]');fill(w,'#game-form [name="answer"]',seq);submit(w,'#game-form');assert.match(d.body.textContent,/Well done/);
- click(w,'[data-action="games"]');click(w,'[data-game="recall"]');const words=[...d.querySelectorAll('.words span')].map(x=>x.textContent).join(' ');click(w,'[data-action="hide-game"]');fill(w,'#game-form [name="answer"]',words);submit(w,'#game-form');assert.match(d.body.textContent,/Well done/);
- click(w,'[data-action="games"]');click(w,'[data-game="pairs"]');const matched=new Map();for(let i=0;i<8;i++){click(w,`[data-card="${i}"]`);const card=d.querySelector(`[data-card="${i}"]`);if(!card)break;const symbol=card.textContent;if(!matched.has(symbol))matched.set(symbol,[]);matched.get(symbol).push(i);if(i%2===1)await delay(900);}
+ click(w,'[data-action="games"]');click(w,'[data-game="recall"]');assert.equal(d.querySelectorAll('.words .word-icon').length,3);const words=[...d.querySelectorAll('.words span b')].map(x=>x.textContent).join(' ');click(w,'[data-action="hide-game"]');fill(w,'#game-form [name="answer"]',words);submit(w,'#game-form');assert.match(d.body.textContent,/Well done/);
+ click(w,'[data-action="games"]');click(w,'[data-game="pairs"]');const total=d.querySelectorAll('[data-card]').length;assert.equal(total,12);const matched=new Map();for(let i=0;i<total;i++){click(w,`[data-card="${i}"]`);const card=d.querySelector(`[data-card="${i}"]`);if(!card)break;const symbol=card.textContent;if(!matched.has(symbol))matched.set(symbol,[]);matched.get(symbol).push(i);if(i%2===1)await delay(900);}
  for(const indices of matched.values()){const remaining=indices.filter(i=>{const card=d.querySelector(`[data-card="${i}"]`);return card&&!card.disabled;});for(const i of remaining)click(w,`[data-card="${i}"]`);}assert.match(d.body.textContent,/Well done/);
  click(w,'.side-nav [data-nav="progress"]');click(w,'[data-action="export-report"]');assert.equal(w.printed,true);
  click(w,'.side-nav [data-nav="profile"]');assert.equal(d.querySelector('[name="age"]').min,'');assert.equal(d.querySelector('[name="age"]').max,'');click(w,'[data-action="settings"]');const large=d.querySelector('#text-setting');large.checked=true;large.dispatchEvent(new w.Event('change',{bubbles:true}));await until(()=>d.body.classList.contains('large-text'),'large text');
@@ -125,9 +125,25 @@ test('activities provide readable books, playable music, and manually recorded w
  const w=await app(),d=w.document,email='ui.wellness@gmail.com';click(w,'[data-action="roles"]');click(w,'[data-action="register"]');
  for(const [name,value] of Object.entries({name:'Wellness Patient',email,age:'12',password:'testpass123'}))fill(w,`[name="${name}"]`,value);submit(w,'#register-form');await confirmUiEmail(w,email);await until(()=>d.querySelector('[data-action=start-exercise]'),'wellness assessment choice');click(w,'[data-action=start-exercise]');await until(()=>d.body.textContent.includes('Question 1 of 10'),'wellness patient verified');
  click(w,'[data-action="exit-test"]');click(w,'[data-action="confirm-exit"]');click(w,'.side-nav [data-nav="activities"]');
- assert.equal(d.querySelectorAll('[data-book]').length,3);assert.equal(d.querySelectorAll('[data-track]').length,3);click(w,'[data-book="garden"]');assert.match(d.body.textContent,/The Open Gate/);click(w,'[data-chapter="1"]');assert.match(d.body.textContent,/A Place to Sit/);click(w,'[data-chapter="2"]');click(w,'[data-action="finish-reading"]');await until(()=>d.body.textContent.includes('1/4 completed today'),'reading saved');
+ click(w,'[data-action="open-books"]');assert.match(d.body.textContent,/Books & Stories/);
+ for(const title of ['Grandma’s Magical Story','A Journey by Train','The Smell of Fresh Roti','A Beautiful Village','The Kind Farmer','Stories of the Prophets','The Story of Hajj','Daily Duas Book'])assert.ok(d.body.textContent.includes(title),'book listed: '+title);
+ assert.ok(d.querySelectorAll('[data-book]').length>=23,'many stories available');assert.equal(d.querySelectorAll('.book-card a[href^="https://quran.com/"]').length,5);
+ const search=d.querySelector('#book-search');search.value='train';search.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('[data-book]').length,1);assert.equal(d.activeElement.id,'book-search');
+ d.querySelector('#book-search').value='';d.querySelector('#book-search').dispatchEvent(new w.Event('input',{bubbles:true}));click(w,'[data-book-category="short"]');assert.equal(d.querySelectorAll('[data-book]').length,3);
+ click(w,'[data-book="garden"]');assert.match(d.body.textContent,/The Open Gate/);assert.match(d.body.textContent,/Page 1 of 9/);
+ click(w,'[data-action="read-aloud"]');await until(()=>d.querySelector('#toast').textContent.includes('Read aloud is not supported'),'read-aloud fallback in jsdom');
+ click(w,'[data-action="text-size"]');assert.ok(d.querySelector('.reader-size-2'));click(w,'[data-action="voice-speed"]');assert.match(d.body.textContent,/Voice: Fast/);
+ for(let i=1;i<9;i++)click(w,`[data-page="${i}"]`);assert.match(d.body.textContent,/Page 9 of 9/);click(w,'[data-action="finish-reading"]');await until(()=>d.body.textContent.includes('Reading saved'),'reading saved');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="open-music"]');assert.match(d.body.textContent,/Memory Recall Songs/);
+ assert.equal(d.querySelectorAll('.music-category').length,5);for(const section of d.querySelectorAll('.music-category'))assert.ok(section.querySelectorAll('.song-row').length>=5,'at least five songs per category');
+ assert.equal(d.querySelectorAll('[data-track]').length,3);assert.ok(d.querySelectorAll('[data-melody]').length>=10);assert.ok(d.querySelectorAll('a.btn[href*="youtube.com"]').length>=10);
+ assert.ok(d.querySelector('a[download][href="/audio/quiet-piano.wav"]'));assert.equal(d.querySelectorAll('[data-reveal-song]').length,5);
+ click(w,'[data-reveal-song="frere"]');assert.match(d.body.textContent,/Frère Jacques/);
+ const music=d.querySelector('#music-search');music.value='rafi';music.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('.song-row').length,1);assert.ok(d.querySelector('.search-note a[href*="youtube.com/results?search_query=rafi"]'));
+ d.querySelector('#music-search').value='';d.querySelector('#music-search').dispatchEvent(new w.Event('input',{bubbles:true}));click(w,'[data-music-category="relax"]');assert.equal(d.querySelectorAll('.music-category').length,1);
  click(w,'[data-track="piano"]');await until(()=>d.querySelector('[data-track="piano"]').textContent==='Pause','music playing');assert.equal(w.audioPlayCount,1);assert.match(w.lastPlayedAudio.src,/quiet-piano.wav$/);
  const volume=d.querySelector('#music-volume');volume.value='20';volume.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(w.lastPlayedAudio.volume,0.2);click(w,'[data-track="piano"]');await until(()=>d.querySelector('[data-track="piano"]').textContent==='Play','music paused');
+ click(w,'[data-action="finish-music"]');await until(()=>d.body.textContent.includes('2/4 completed today'),'music activity saved');
  click(w,'[data-action="log-walk"]');fill(w,'#walk-form [name="minutes"]','17');fill(w,'#walk-form [name="time"]','09:30');submit(w,'#walk-form');await until(()=>d.body.textContent.includes('17 minutes recorded today')&&!d.querySelector('#modal').open,'walk saved');
  const state=await (await w.fetch('/api/state')).json(),walks=Object.values(state.state.walks).flat();assert.equal(walks.length,1);assert.equal(walks[0].minutes,17);assert.equal(walks[0].time,'09:30');
  click(w,'[data-action="log-walk"]');click(w,'[data-delete-walk]');await until(()=>!d.querySelector('[data-delete-walk]'),'walk removed');assert.match(d.body.textContent,/Enter your walking time manually/);click(w,'[data-action="close-modal"]');
@@ -155,10 +171,48 @@ test('OASIS-2 research model form runs both variants and appears in research his
  click(w,'.side-nav [data-nav="test"]');assert.match(d.body.textContent,/OASIS-2 LONGITUDINAL/);click(w,'[data-action="longitudinal"]');assert.ok(d.querySelector('#longitudinal-form'));
  for(const [name,value] of Object.entries({sex:'F',age:'78',educationYears:'14',mmse:'24'}))fill(w,`#longitudinal-form [name="${name}"]`,value);
  d.querySelector('#longitudinal-form [name="documented"]').checked=true;submit(w,'#longitudinal-form');await until(()=>d.querySelector('.longitudinal-result'),'longitudinal result');
- assert.match(d.body.textContent,/clinical variant/);assert.match(d.body.textContent,/86\.5%/);assert.match(d.body.textContent,/CDR 0 from CDR 0\.5/);
+ assert.match(d.body.textContent,/clinical variant/);assert.match(d.body.textContent,/83\.0%/);assert.match(d.body.textContent,/separates Demented from Nondemented/);assert.match(d.querySelector('.longitudinal-result h2').textContent,/^(Demented|Nondemented)$/);
  click(w,'[data-action="longitudinal"]');for(const [name,value] of Object.entries({sex:'M',age:'80',educationYears:'12',mmse:'27',etiv:'1500',nwbv:'0.72'}))fill(w,`#longitudinal-form [name="${name}"]`,value);
  d.querySelector('#longitudinal-form [name="documented"]').checked=true;submit(w,'#longitudinal-form');await until(()=>d.body.textContent.includes('clinical + MRI variant'),'MRI variant result');assert.match(d.body.textContent,/nWBV: 0\.72/);
  const stored=(await(await w.fetch('/api/state')).json()).state.cognitiveTests;assert.equal(stored.length,before+2);assert.deepEqual(stored.slice(-2).map(r=>r.variant),['clinical','clinical_mri']);
  click(w,'[data-action="progress"]');assert.match(d.body.textContent,/OASIS-2 model/);
  click(w,'.side-nav [data-nav="test"]');click(w,'[data-action="longitudinal"]');for(const [name,value] of Object.entries({sex:'F',age:'78',educationYears:'14',mmse:'24',etiv:'1500'}))fill(w,`#longitudinal-form [name="${name}"]`,value);d.querySelector('[name="documented"]').checked=true;submit(w,'#longitudinal-form');await until(()=>d.querySelector('.form-error').textContent.includes('nWBV'),'partial MRI rejected');
+});
+
+test('game icons and words change on every new round',async()=>{
+ const w=await app(),d=w.document;
+ fill(w,'#login-form [name="email"]','ui.patient@gmail.com');fill(w,'#login-form [name="password"]','securepass123');submit(w,'#login-form');await until(()=>d.querySelector('.shell'),'patient login');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');
+ let previous=null;
+ for(let round=0;round<6;round++){click(w,'[data-game="attention"]');const icons=new Set([...d.querySelectorAll('[data-odd]')].map(e=>e.textContent));assert.equal(icons.size,2);if(previous)assert.ok([...icons].every(i=>!previous.has(i)),'odd-one icons repeated');previous=icons;click(w,'[data-action="games"]');}
+ previous=null;
+ for(let round=0;round<6;round++){click(w,'[data-game="recall"]');const words=new Set([...d.querySelectorAll('.words span b')].map(e=>e.textContent)),icons=[...d.querySelectorAll('.words .word-icon')].map(e=>e.textContent);assert.equal(words.size,3);assert.equal(icons.length,3);if(previous)assert.ok([...words].every(x=>!previous.has(x)),'recall words repeated');previous=words;click(w,'[data-action="hide-game"]');fill(w,'#game-form [name="answer"]',[...words].join(' '));submit(w,'#game-form');assert.match(d.body.textContent,/Well done/);click(w,'[data-action="games"]');}
+});
+
+test('password fields have an eye button that shows and hides the password',async()=>{
+ const w=await app(),d=w.document;await until(()=>d.querySelector('#login-form'),'login form');
+ const input=d.querySelector('#login-form [name="password"]'),toggle=d.querySelector('#login-form [data-toggle-password]');assert.ok(toggle,'eye button present');
+ fill(w,'#login-form [name="password"]','secret-value');toggle.click();assert.equal(input.type,'text');assert.equal(toggle.getAttribute('aria-label'),'Hide password');
+ toggle.click();assert.equal(input.type,'password');assert.equal(toggle.getAttribute('aria-pressed'),'false');
+ click(w,'[data-action="roles"]');click(w,'[data-action="register"]');assert.equal(d.querySelectorAll('#register-form [data-toggle-password]').length,1);
+});
+
+test('new games: piano melody, letters, music cards and counting can be completed, with read-aloud and new-game buttons',async()=>{
+ const w=await app(),d=w.document;
+ fill(w,'#login-form [name="email"]','ui.patient@gmail.com');fill(w,'#login-form [name="password"]','securepass123');submit(w,'#login-form');await until(()=>d.querySelector('.shell'),'patient login');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');assert.equal(d.querySelectorAll('.game-tile').length,8);
+ click(w,'[data-game="letters"]');assert.ok(d.querySelector('[data-action="game-speak"]'));assert.ok(d.querySelector('[data-action="replay-game"]'));
+ for(let i=0;i<5;i++){const target=d.querySelector('.letter-target').textContent.trim(),prompt=d.querySelector('.game-area h3').textContent,abc='ABCDEFGHIJKLMNOPQRSTUVWXYZ';const answer=prompt.startsWith('Tap')?target:abc[abc.indexOf(target.split(' ')[1])+1];click(w,`[data-letter="${answer}"]`);}
+ assert.match(d.body.textContent,/Well done/);
+ click(w,'[data-action="games"]');click(w,'[data-game="count"]');
+ for(let i=0;i<5;i++){const n=d.querySelectorAll('.count-board span').length;click(w,`[data-count="${n}"]`);}
+ assert.match(d.body.textContent,/Well done/);
+ click(w,'[data-action="games"]');click(w,'[data-game="music"]');assert.equal(d.querySelectorAll('[data-card]').length,10);
+ const seen=new Map();for(let i=0;i<10;i++){click(w,`[data-card="${i}"]`);const card=d.querySelector(`[data-card="${i}"]`);const v=card.querySelector('.music-symbol')?.textContent||card.textContent;seen.set(v,[...(seen.get(v)||[]),i]);if(i%2===1)await delay(900);}
+ for(const idx of seen.values()){for(const i of idx){const card=d.querySelector(`[data-card="${i}"]`);if(card&&!card.disabled)card.click();}}
+ assert.match(d.body.textContent,/matched all the music cards/);
+ click(w,'[data-action="games"]');click(w,'[data-game="piano"]');assert.equal(d.querySelectorAll('[data-piano]').length,7);
+ const melody=[];let previousLit=-1;for(let t=0;t<200;t++){const lit=[...d.querySelectorAll('[data-piano]')].findIndex(k=>k.classList.contains('lit'));if(lit>=0&&previousLit<0)melody.push(lit);previousLit=lit;if(t>5&&!d.querySelector('[data-piano]').disabled)break;await delay(40);}
+ assert.ok(melody.length>=3&&melody.length<=4,'heard a 3-4 note melody: '+melody);
+ for(const k of melody)click(w,`[data-piano="${k}"]`);assert.match(d.body.textContent,/played the whole melody/);
 });

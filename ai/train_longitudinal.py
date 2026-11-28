@@ -1,9 +1,12 @@
-"""Train the OASIS-2 longitudinal research classifier (CDR >= 0.5 at a visit vs CDR 0).
+"""Train the OASIS-2 longitudinal research classifier: Demented vs Nondemented at a visit.
+
+Label: the dataset Group column. "Converted" participants are labelled by their status at each visit
+(CDR 0 -> Nondemented, CDR >= 0.5 -> Demented), so the label always describes the visit being measured.
 
 Two logistic-regression variants are exported in one artifact:
   clinical      sex, age, years of education, documented MMSE
   clinical_mri  the clinical inputs plus eTIV and nWBV from an MRI volumetric report
-CDR is the label and is never an input. ASF is omitted because it is derived from eTIV.
+CDR and Group define the label and are never inputs. ASF is omitted because it is derived from eTIV.
 Visits from one participant never appear on both sides of any split.
 """
 import argparse,hashlib,json
@@ -16,8 +19,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.metrics import accuracy_score,balanced_accuracy_score,f1_score,roc_auc_score,confusion_matrix,classification_report
 
-CLASSES=['no_dementia','dementia']
-LABELS=['No dementia category (CDR 0)','Dementia category (CDR 0.5 or higher)']
+CLASSES=['nondemented','demented']
+LABELS=['Nondemented','Demented']
 VARIANTS={'clinical':['Sex','Age','EDUC','MMSE'],'clinical_mri':['Sex','Age','EDUC','MMSE','eTIV','nWBV']}
 EXPECTED_SHA256='00c4bccbe1c6e378b87c4c89f38a0f2d3f662f7b7f710fe2fa8ed1a3b62841a6'
 SEED=42
@@ -58,9 +61,10 @@ def main():
  if not set(data.CDR).issubset({0,.5,1,2}):raise ValueError('Unexpected CDR labels')
  if not data['M/F'].isin(['M','F']).all():raise ValueError('Unexpected sex codes')
  data['Sex']=(data['M/F']=='M').astype(int)
- data['target']=(data.CDR>0).astype(int)
+ if not data.Group.isin(['Demented','Nondemented','Converted']).all():raise ValueError('Unexpected Group values')
+ data['target']=np.where(data.Group=='Converted',(data.CDR>0).astype(int),(data.Group=='Demented').astype(int))
  groups=data['Subject ID'].to_numpy();y=data.target.to_numpy()
- # Participant-level holdout: stratify on whether the participant ever had CDR >= 0.5.
+ # Participant-level holdout: stratify on whether the participant was ever labelled Demented.
  ever=data.groupby('Subject ID').target.max();participants=ever.index.to_numpy()
  rng=np.random.default_rng(SEED);test_participants=set()
  for label in [0,1]:
@@ -72,17 +76,17 @@ def main():
  for name,features in VARIANTS.items():
   model,variant,fixture=fit_variant(data,features,train,test,groups,y)
   variants[name]=variant;fixtures[name]=fixture;joblib.dump(model,args.output/f'{name}.joblib',compress=3)
- metadata={'id':'oasis2-longitudinal-logistic-v1','created_at':datetime.now(timezone.utc).isoformat(),
+ metadata={'id':'oasis2-demented-logistic-v2','created_at':datetime.now(timezone.utc).isoformat(),
   'source':{'dataset':'OASIS-2 longitudinal clinical and MRI summary (supplied as dementia_dataset.csv)','official_source':'https://sites.wustl.edu/oasisbrains/home/oasis-2/','sha256':digest},
-  'target':'Clinical Dementia Rating at the same visit: 0 versus 0.5 or higher','clinically_validated':False,
+  'target':'Demented vs Nondemented at the visit, from the Group column; Converted participants labelled by CDR at that visit (0 -> Nondemented, >=0.5 -> Demented)','clinically_validated':False,
   'intended_use':'research classification from documented clinical measures, optionally with MRI volumetrics',
   'source_rows':int(len(raw)),'eligible_visits':int(len(data)),'participants':int(data['Subject ID'].nunique()),
   'train_visits':int(len(train)),'train_participants':int(len(set(groups[train]))),'holdout_visits':int(len(test)),'holdout_participants':int(len(test_participants)),
-  'cdr_counts':{str(k):int(v) for k,v in data.CDR.value_counts().sort_index().items()},'group_counts':{str(k):int(v) for k,v in data.Group.value_counts().items()},
-  'split':'fixed 75/25 participant-level holdout stratified by ever-CDR>=0.5, seed 42; every visit of a participant stays on one side',
+  'cdr_counts':{str(k):int(v) for k,v in data.CDR.value_counts().sort_index().items()},'group_counts':{str(k):int(v) for k,v in data.Group.value_counts().items()},'label_counts':{CLASSES[i]:int((data.target==i).sum()) for i in [0,1]},
+  'split':'fixed 75/25 participant-level holdout stratified by ever-Demented, seed 42; every visit of a participant stays on one side',
   'validation':'four-fold StratifiedGroupKFold by participant within training participants, selecting C by balanced accuracy',
   'excluded_inputs':{'CDR':'it is the label','ASF':'derived from eTIV','SES':'missing for some participants and not routinely known by users','Group':'study grouping derived from CDR over time'},
-  'limitations':['Small single-site research cohort of 150 older adults; no external or clinical validation.','Repeated visits of the same people are correlated; holdout is by participant but still small.','Predicts the CDR category at the time of the measurements, not future risk.','CDR 0.5, 1 and 2 are combined; the model cannot grade severity.','Requires a documented MMSE total; the app memory exercise is not an MMSE.','MRI inputs must come from a volumetric report using OASIS-style eTIV and nWBV definitions.','Do not apply outside the observed input ranges.'],
+  'limitations':['Small single-site research cohort of 150 older adults; no external or clinical validation.','Repeated visits of the same people are correlated; holdout is by participant but still small.','Predicts Demented vs Nondemented at the time of the measurements, not future conversion risk.','Very mild, mild and moderate dementia are combined; the model cannot grade severity.','Requires a documented MMSE total; the app memory exercise is not an MMSE.','MRI inputs must come from a volumetric report using OASIS-style eTIV and nWBV definitions.','Do not apply outside the observed input ranges.'],
   'acknowledgements':'Data provided by OASIS-2: Longitudinal: Principal Investigators: D. Marcus, R. Buckner, J. Csernansky, J. Morris; P50 AG05681, P01 AG03991, P01 AG026276, R01 AG021910, P20 MH071616, U24 RR021382. Marcus et al., Journal of Cognitive Neuroscience 22, 2677-2684 (2010).'}
  artifact={'format':'memoraid-longitudinal-logistic-v1','classes':CLASSES,'labels':LABELS,'variants':variants,'metadata':metadata}
  encoded=json.dumps(artifact,indent=2)

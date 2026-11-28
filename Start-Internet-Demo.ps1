@@ -15,6 +15,13 @@ $taskPublicUrl = $null
 function Test-MemoraidUrl([string]$taskUrl) {
   try { $taskHealth = Invoke-RestMethod -Uri ($taskUrl.TrimEnd('/') + '/api/health') -UserAgent 'Memoraid-Health-Check/1.0' -TimeoutSec 8; return ($taskHealth.ok -and $taskHealth.storage -eq 'sqlite') } catch { return $false }
 }
+function Start-MemoraidServer {
+  # Start the server in its own hidden console. Start-Process -RedirectStandardOutput would attach node.exe to this
+  # launcher's console, so closing the launcher window (for example a Windows Terminal tab) would stop the server.
+  $taskLogs = Join-Path $taskData 'server-logs'; New-Item -ItemType Directory -Path $taskLogs -Force | Out-Null
+  $taskCommand = '"' + $taskNode + '" server.mjs > "' + (Join-Path $taskLogs 'internet-demo-server.log') + '" 2> "' + (Join-Path $taskLogs 'internet-demo-error.log') + '"'
+  Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /s /c "' + $taskCommand + '"') -WorkingDirectory $PSScriptRoot -WindowStyle Hidden | Out-Null
+}
 function Get-MemoraidTunnel([int]$taskId) {
   $taskCandidate = Get-CimInstance Win32_Process -Filter "ProcessId=$taskId" -ErrorAction SilentlyContinue
   if ($taskCandidate -and $taskCandidate.ExecutablePath -eq $taskSsh -and $taskCandidate.CommandLine -like '*free.pinggy.io*' -and $taskCandidate.CommandLine -match '127\.0\.0\.1:3000') { return Get-Process -Id $taskId -ErrorAction SilentlyContinue }
@@ -31,12 +38,20 @@ if ($taskProcess -and (Test-Path -LiteralPath $taskUrlFile)) {
 if (!$taskPublicUrl) {
   if ($taskProcess) { Stop-Process -Id $taskProcess.Id; $taskProcess = $null }
   if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) {
-    $taskLogs = Join-Path $taskData 'server-logs'; New-Item -ItemType Directory -Path $taskLogs -Force | Out-Null
-    Start-Process -FilePath $taskNode -ArgumentList 'server.mjs' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskLogs 'internet-demo-server.log') -RedirectStandardError (Join-Path $taskLogs 'internet-demo-error.log') | Out-Null
+    Start-MemoraidServer
     for ($taskTry = 0; $taskTry -lt 20; $taskTry++) { if (Test-MemoraidUrl 'http://127.0.0.1:3000') { break }; Start-Sleep -Milliseconds 300 }
     if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'Memoraid did not start. Check data/server-logs/internet-demo-error.log.' }
   }
-  $taskKey = Join-Path $taskData 'pinggy-tunnel-ed25519'
+  # OpenSSH rejects private keys that other users can read. FAT32/exFAT drives (such as a USB project drive)
+  # cannot store file permissions, so keep the key in the user's local profile, which is NTFS.
+  $taskKeyDir = Join-Path $env:LOCALAPPDATA 'Memoraid'
+  New-Item -ItemType Directory -Path $taskKeyDir -Force | Out-Null
+  $taskKey = Join-Path $taskKeyDir 'pinggy-tunnel-ed25519'
+  $taskOldKey = Join-Path $taskData 'pinggy-tunnel-ed25519'
+  if (!(Test-Path -LiteralPath $taskKey) -and (Test-Path -LiteralPath $taskOldKey)) {
+    Copy-Item -LiteralPath $taskOldKey -Destination $taskKey
+    if (Test-Path -LiteralPath ($taskOldKey + '.pub')) { Copy-Item -LiteralPath ($taskOldKey + '.pub') -Destination ($taskKey + '.pub') }
+  }
   if (!(Test-Path -LiteralPath $taskKey)) {
     $taskKeygen = Start-Process -FilePath (Get-Command ssh-keygen.exe).Source -ArgumentList ('-t ed25519 -N "" -C memoraid-pinggy -f "' + $taskKey + '"') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $taskData 'tunnel-keygen.log') -RedirectStandardError (Join-Path $taskData 'tunnel-keygen-error.log')
     if ($taskKeygen.ExitCode -ne 0) { throw 'Could not generate the project-local tunnel key.' }
@@ -44,6 +59,8 @@ if (!$taskPublicUrl) {
   $taskAccount = [Security.Principal.WindowsIdentity]::GetCurrent().Name
   & icacls.exe $taskKey /inheritance:r /grant:r ($taskAccount + ':(R)') | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Could not protect the tunnel key.' }
+  $taskAcl = (& icacls.exe $taskKey) -join "`n"
+  if ($taskAcl -match 'No permissions are set') { throw "The tunnel key is on a drive without file permissions (for example FAT32). Move it to an NTFS drive: $taskKey" }
   $taskKnownHosts = (Join-Path $taskData 'pinggy-known-hosts').Replace('\','/')
   $taskArgs = @('-T','-p','443','-i',('"' + $taskKey + '"'),'-o','StrictHostKeyChecking=accept-new','-o',('UserKnownHostsFile="' + $taskKnownHosts + '"'),'-o','BatchMode=yes','-o','PreferredAuthentications=publickey','-o','IdentitiesOnly=yes','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=30','-o','ServerAliveCountMax=3','-o','ConnectTimeout=15','-R','0:127.0.0.1:3000','free.pinggy.io')
   $taskProcess = Start-Process -FilePath $taskSsh -ArgumentList $taskArgs -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $taskOutput -RedirectStandardError $taskError
@@ -77,8 +94,13 @@ if ($taskOldOrigin -ne $taskPublicUrl) {
     if ($taskServer -and (Split-Path -Leaf $taskServer.ExecutablePath) -eq 'node.exe' -and $taskServer.CommandLine -match '(?:\s|[\/])(?:\.[\/])?server\.mjs"?\s*$') { Stop-Process -Id $taskServerId }
   }
   if ($taskServerIds.Count -eq 0 -and (Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'The public URL was saved. Restart the running Memoraid server once so it uses the new email-link address.' }
-  $taskLogs = Join-Path $taskData 'server-logs'; New-Item -ItemType Directory -Path $taskLogs -Force | Out-Null
-  if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { Start-Process -FilePath $taskNode -ArgumentList 'server.mjs' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskLogs 'internet-demo-server.log') -RedirectStandardError (Join-Path $taskLogs 'internet-demo-error.log') | Out-Null }
+  if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) {
+    # Wait for the stopped server to release port 3000, then start it and confirm it is healthy.
+    for ($taskTry = 0; $taskTry -lt 20 -and (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue); $taskTry++) { Start-Sleep -Milliseconds 250 }
+    Start-MemoraidServer
+    for ($taskTry = 0; $taskTry -lt 20; $taskTry++) { if (Test-MemoraidUrl 'http://127.0.0.1:3000') { break }; Start-Sleep -Milliseconds 300 }
+    if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'Memoraid did not start. Check data/server-logs/internet-demo-error.log.' }
+  }
 }
 if ($EnableStartup) {
   & (Join-Path $PSScriptRoot 'Enable-Automatic-Server.ps1')
