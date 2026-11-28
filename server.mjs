@@ -1,5 +1,6 @@
 import http from 'node:http';
 import './public/cognitive-inference.js';
+import './public/longitudinal-inference.js';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, existsSync, writeFileSync} from 'node:fs';
@@ -14,6 +15,8 @@ const root=dirname(fileURLToPath(import.meta.url));
 if(existsSync(join(root,'.env')))process.loadEnvFile(join(root,'.env'));
 const cognitiveModelPath=join(root,'public/models/cognitive-model.json');
 const cognitiveModel=existsSync(cognitiveModelPath)?JSON.parse(readFileSync(cognitiveModelPath,'utf8')):null;
+const longitudinalModelPath=join(root,'public/models/longitudinal-model.json');
+const longitudinalModel=existsSync(longitudinalModelPath)?JSON.parse(readFileSync(longitudinalModelPath,'utf8')):null;
 const dataDir=process.env.DATA_DIR || join(root,'data'); mkdirSync(dataDir,{recursive:true});
 const db=new DatabaseSync(join(dataDir,'memoraid.sqlite'));
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
@@ -74,7 +77,7 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','same-origin');
   res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-src https://www.openstreetmap.org; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'");
   const url=new URL(req.url,'http://localhost'); const path=url.pathname;
-  if(path==='/api/health')return response(res,200,{ok:true,model:existsSync(join(root,'public/models/mri-model.json'))?'mri-research-linear-svm':'not-configured',assessmentModel:globalThis.MemoraidCognitive.validModel(cognitiveModel)?cognitiveModel.metadata.id:'not-configured',storage:'sqlite'});
+  if(path==='/api/health')return response(res,200,{ok:true,model:existsSync(join(root,'public/models/mri-model.json'))?'mri-research-linear-svm':'not-configured',assessmentModel:globalThis.MemoraidCognitive.validModel(cognitiveModel)?cognitiveModel.metadata.id:'not-configured',longitudinalModel:globalThis.MemoraidLongitudinal.validModel(longitudinalModel)?longitudinalModel.metadata.id:'not-configured',storage:'sqlite'});
   if(path==='/vendor/libphonenumber-max.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});return res.end(readFileSync(join(root,'node_modules/libphonenumber-js/bundle/libphonenumber-max.js')));}
   if(path==='/phone-data.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});return res.end('window.memoraidPhoneCountries='+JSON.stringify(phoneCountries)+';');}
   if(!path.startsWith('/api/')){
@@ -188,6 +191,11 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/api/cognitive-assessment'&&req.method==='POST'){
    patientOnly(u);const prediction=globalThis.MemoraidCognitive.predict(cognitiveModel,b);
    const result={id:randomUUID(),at:new Date().toISOString(),type:'documented-mmse-research',model:cognitiveModel.metadata.id,category:prediction.category,label:prediction.label,inputs:{age:b.age,education:b.education,mmse:b.mmse},researchOnly:true,clinicallyValidated:false,metrics:{accuracy:cognitiveModel.metrics.accuracy,balancedAccuracy:cognitiveModel.metrics.balanced_accuracy,testParticipants:cognitiveModel.metrics.test_participants},limits:{age:cognitiveModel.metadata.age_range,mmse:cognitiveModel.metadata.mmse_range},source:cognitiveModel.metadata.source.official_source};
+   const s=record(u.id);s.cognitiveTests||=[];s.cognitiveTests.push(result);save(u.id,s);return response(res,201,{result});
+  }
+  if(path==='/api/longitudinal-assessment'&&req.method==='POST'){
+   patientOnly(u);const prediction=globalThis.MemoraidLongitudinal.predict(longitudinalModel,b),variant=longitudinalModel.variants[prediction.variant],withMri=prediction.variant==='clinical_mri';
+   const result={id:randomUUID(),at:new Date().toISOString(),type:'oasis2-longitudinal-research',model:longitudinalModel.metadata.id,variant:prediction.variant,category:prediction.category,label:prediction.label,inputs:{sex:b.sex,age:b.age,educationYears:b.educationYears,mmse:b.mmse,...(withMri?{etiv:b.etiv,nwbv:b.nwbv}:{})},researchOnly:true,clinicallyValidated:false,metrics:{accuracy:variant.metrics.accuracy,balancedAccuracy:variant.metrics.balanced_accuracy,rocAuc:variant.metrics.roc_auc,sensitivity:variant.metrics.sensitivity,specificity:variant.metrics.specificity,testParticipants:variant.metrics.test_participants,testVisits:variant.metrics.test_visits},source:longitudinalModel.metadata.source.official_source};
    const s=record(u.id);s.cognitiveTests||=[];s.cognitiveTests.push(result);save(u.id,s);return response(res,201,{result});
   }
   if(path==='/api/assessment'&&req.method==='POST'){

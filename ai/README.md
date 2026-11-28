@@ -45,3 +45,6 @@ MRI images are processed on the device and never uploaded or saved to patient hi
 ## Assessment-data research
 
 The separate `train.py` baseline accepts an authorized CSV with `patient_id,memory,attention,orientation,reaction_ms,stage`. Stages must come from a clinical reference standard, never app score thresholds. It groups participants before splitting and is not connected to patient results. No model using those four exercise features has been trained; the connected documented-MMSE model uses a different input contract.
+# OASIS-2 longitudinal model
+
+`train_longitudinal.py` trains a logistic-regression classifier on the OASIS-2 longitudinal CSV (`data/oasis_longitudinal.csv`), predicting CDR 0 vs CDR >= 0.5 at a visit from sex, age, education years and documented MMSE, with an optional eTIV/nWBV MRI variant. Participant-level holdout accuracy: 86.5% (clinical), 82.0% (clinical + MRI) on 38 participants. See [model card](../LONGITUDINAL-MODEL.md). Deployable weights: `../public/models/longitudinal-model.json`.

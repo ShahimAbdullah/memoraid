@@ -1,0 +1,271 @@
+{
+  "format": "memoraid-longitudinal-logistic-v1",
+  "classes": [
+    "no_dementia",
+    "dementia"
+  ],
+  "labels": [
+    "No dementia category (CDR 0)",
+    "Dementia category (CDR 0.5 or higher)"
+  ],
+  "variants": {
+    "clinical": {
+      "features": [
+        "Sex",
+        "Age",
+        "EDUC",
+        "MMSE"
+      ],
+      "weights": [
+        1.4267471153650537,
+        -0.012745422088027054,
+        -0.12606995723022058,
+        -0.8641790115892344
+      ],
+      "bias": 26.504563953336678,
+      "selected_C": 10,
+      "validation_trials": [
+        {
+          "C": 0.01,
+          "cv_balanced_accuracy": 0.7394344147870433
+        },
+        {
+          "C": 0.1,
+          "cv_balanced_accuracy": 0.7555634470451078
+        },
+        {
+          "C": 1,
+          "cv_balanced_accuracy": 0.7822341677364142
+        },
+        {
+          "C": 10,
+          "cv_balanced_accuracy": 0.7926766822111868
+        }
+      ],
+      "ranges": {
+        "Sex": [
+          0.0,
+          1.0
+        ],
+        "Age": [
+          60.0,
+          98.0
+        ],
+        "EDUC": [
+          6.0,
+          23.0
+        ],
+        "MMSE": [
+          4.0,
+          30.0
+        ]
+      },
+      "metrics": {
+        "accuracy": 0.8651685393258427,
+        "balanced_accuracy": 0.8625508130081301,
+        "macro_f1": 0.8637755102040816,
+        "roc_auc": 0.9128556910569106,
+        "sensitivity": 0.8292682926829268,
+        "specificity": 0.8958333333333334,
+        "test_visits": 89,
+        "test_participants": 38,
+        "confusion_matrix": [
+          [
+            43,
+            5
+          ],
+          [
+            7,
+            34
+          ]
+        ],
+        "classification_report": {
+          "no_dementia": {
+            "precision": 0.86,
+            "recall": 0.8958333333333334,
+            "f1-score": 0.8775510204081632,
+            "support": 48.0
+          },
+          "dementia": {
+            "precision": 0.8717948717948718,
+            "recall": 0.8292682926829268,
+            "f1-score": 0.85,
+            "support": 41.0
+          },
+          "accuracy": 0.8651685393258427,
+          "macro avg": {
+            "precision": 0.8658974358974358,
+            "recall": 0.8625508130081301,
+            "f1-score": 0.8637755102040816,
+            "support": 89.0
+          },
+          "weighted avg": {
+            "precision": 0.865433592624604,
+            "recall": 0.8651685393258427,
+            "f1-score": 0.8648589772987846,
+            "support": 89.0
+          }
+        }
+      }
+    },
+    "clinical_mri": {
+      "features": [
+        "Sex",
+        "Age",
+        "EDUC",
+        "MMSE",
+        "eTIV",
+        "nWBV"
+      ],
+      "weights": [
+        1.7684386773534024,
+        -0.11071991532512358,
+        -0.16183733074864196,
+        -0.9203523335690351,
+        -0.0031900385939266384,
+        -33.291475983392594
+      ],
+      "bias": 65.20026680755637,
+      "selected_C": 10,
+      "validation_trials": [
+        {
+          "C": 0.01,
+          "cv_balanced_accuracy": 0.7788617720275086
+        },
+        {
+          "C": 0.1,
+          "cv_balanced_accuracy": 0.8123498836284562
+        },
+        {
+          "C": 1,
+          "cv_balanced_accuracy": 0.8164541439312134
+        },
+        {
+          "C": 10,
+          "cv_balanced_accuracy": 0.8213936600602456
+        }
+      ],
+      "ranges": {
+        "Sex": [
+          0.0,
+          1.0
+        ],
+        "Age": [
+          60.0,
+          98.0
+        ],
+        "EDUC": [
+          6.0,
+          23.0
+        ],
+        "MMSE": [
+          4.0,
+          30.0
+        ],
+        "eTIV": [
+          1106.0,
+          2004.0
+        ],
+        "nWBV": [
+          0.644,
+          0.837
+        ]
+      },
+      "metrics": {
+        "accuracy": 0.8202247191011236,
+        "balanced_accuracy": 0.8208841463414633,
+        "macro_f1": 0.8196555217831814,
+        "roc_auc": 0.9095528455284552,
+        "sensitivity": 0.8292682926829268,
+        "specificity": 0.8125,
+        "test_visits": 89,
+        "test_participants": 38,
+        "confusion_matrix": [
+          [
+            39,
+            9
+          ],
+          [
+            7,
+            34
+          ]
+        ],
+        "classification_report": {
+          "no_dementia": {
+            "precision": 0.8478260869565217,
+            "recall": 0.8125,
+            "f1-score": 0.8297872340425532,
+            "support": 48.0
+          },
+          "dementia": {
+            "precision": 0.7906976744186046,
+            "recall": 0.8292682926829268,
+            "f1-score": 0.8095238095238095,
+            "support": 41.0
+          },
+          "accuracy": 0.8202247191011236,
+          "macro avg": {
+            "precision": 0.8192618806875631,
+            "recall": 0.8208841463414633,
+            "f1-score": 0.8196555217831814,
+            "support": 89.0
+          },
+          "weighted avg": {
+            "precision": 0.8215085036525376,
+            "recall": 0.8202247191011236,
+            "f1-score": 0.8204523980283005,
+            "support": 89.0
+          }
+        }
+      }
+    }
+  },
+  "metadata": {
+    "id": "oasis2-longitudinal-logistic-v1",
+    "created_at": "2026-11-28T15:15:36.518850+00:00",
+    "source": {
+      "dataset": "OASIS-2 longitudinal clinical and MRI summary (supplied as dementia_dataset.csv)",
+      "official_source": "https://sites.wustl.edu/oasisbrains/home/oasis-2/",
+      "sha256": "00c4bccbe1c6e378b87c4c89f38a0f2d3f662f7b7f710fe2fa8ed1a3b62841a6"
+    },
+    "target": "Clinical Dementia Rating at the same visit: 0 versus 0.5 or higher",
+    "clinically_validated": false,
+    "intended_use": "research classification from documented clinical measures, optionally with MRI volumetrics",
+    "source_rows": 373,
+    "eligible_visits": 371,
+    "participants": 150,
+    "train_visits": 282,
+    "train_participants": 112,
+    "holdout_visits": 89,
+    "holdout_participants": 38,
+    "cdr_counts": {
+      "0.0": 206,
+      "0.5": 123,
+      "1.0": 39,
+      "2.0": 3
+    },
+    "group_counts": {
+      "Nondemented": 190,
+      "Demented": 144,
+      "Converted": 37
+    },
+    "split": "fixed 75/25 participant-level holdout stratified by ever-CDR>=0.5, seed 42; every visit of a participant stays on one side",
+    "validation": "four-fold StratifiedGroupKFold by participant within training participants, selecting C by balanced accuracy",
+    "excluded_inputs": {
+      "CDR": "it is the label",
+      "ASF": "derived from eTIV",
+      "SES": "missing for some participants and not routinely known by users",
+      "Group": "study grouping derived from CDR over time"
+    },
+    "limitations": [
+      "Small single-site research cohort of 150 older adults; no external or clinical validation.",
+      "Repeated visits of the same people are correlated; holdout is by participant but still small.",
+      "Predicts the CDR category at the time of the measurements, not future risk.",
+      "CDR 0.5, 1 and 2 are combined; the model cannot grade severity.",
+      "Requires a documented MMSE total; the app memory exercise is not an MMSE.",
+      "MRI inputs must come from a volumetric report using OASIS-style eTIV and nWBV definitions.",
+      "Do not apply outside the observed input ranges."
+    ],
+    "acknowledgements": "Data provided by OASIS-2: Longitudinal: Principal Investigators: D. Marcus, R. Buckner, J. Csernansky, J. Morris; P50 AG05681, P01 AG03991, P01 AG026276, R01 AG021910, P20 MH071616, U24 RR021382. Marcus et al., Journal of Cognitive Neuroscience 22, 2677-2684 (2010)."
+  }
+}

@@ -147,3 +147,18 @@ test('documented MMSE questionnaire runs the trained model and restores separate
  const label=stored.cognitiveTests[0].label;click(w,'[data-action="progress"]');assert.match(d.body.textContent,/Documented MMSE research history/);click(w,'[data-cognitive-result]');assert.match(d.body.textContent,new RegExp(label));
  click(w,'[data-action="cognitive"]');for(const [name,value] of Object.entries({age:'12',education:'2',mmse:'27'}))fill(w,`#cognitive-form [name="${name}"]`,value);d.querySelector('[name="documented"]').checked=true;submit(w,'#cognitive-form');await until(()=>d.querySelector('.form-error').textContent.includes('No research estimate'),'outside cohort age');assert.equal(d.querySelector('[name="age"]').value,'12');
 });
+
+test('OASIS-2 research model form runs both variants and appears in research history',async()=>{
+ const w=await app(),d=w.document;
+ fill(w,'#login-form [name="email"]','ui.patient@gmail.com');fill(w,'#login-form [name="password"]','securepass123');submit(w,'#login-form');await until(()=>d.querySelector('.shell'),'patient login');
+ const before=(await(await w.fetch('/api/state')).json()).state.cognitiveTests.length;
+ click(w,'.side-nav [data-nav="test"]');assert.match(d.body.textContent,/OASIS-2 LONGITUDINAL/);click(w,'[data-action="longitudinal"]');assert.ok(d.querySelector('#longitudinal-form'));
+ for(const [name,value] of Object.entries({sex:'F',age:'78',educationYears:'14',mmse:'24'}))fill(w,`#longitudinal-form [name="${name}"]`,value);
+ d.querySelector('#longitudinal-form [name="documented"]').checked=true;submit(w,'#longitudinal-form');await until(()=>d.querySelector('.longitudinal-result'),'longitudinal result');
+ assert.match(d.body.textContent,/clinical variant/);assert.match(d.body.textContent,/86\.5%/);assert.match(d.body.textContent,/CDR 0 from CDR 0\.5/);
+ click(w,'[data-action="longitudinal"]');for(const [name,value] of Object.entries({sex:'M',age:'80',educationYears:'12',mmse:'27',etiv:'1500',nwbv:'0.72'}))fill(w,`#longitudinal-form [name="${name}"]`,value);
+ d.querySelector('#longitudinal-form [name="documented"]').checked=true;submit(w,'#longitudinal-form');await until(()=>d.body.textContent.includes('clinical + MRI variant'),'MRI variant result');assert.match(d.body.textContent,/nWBV: 0\.72/);
+ const stored=(await(await w.fetch('/api/state')).json()).state.cognitiveTests;assert.equal(stored.length,before+2);assert.deepEqual(stored.slice(-2).map(r=>r.variant),['clinical','clinical_mri']);
+ click(w,'[data-action="progress"]');assert.match(d.body.textContent,/OASIS-2 model/);
+ click(w,'.side-nav [data-nav="test"]');click(w,'[data-action="longitudinal"]');for(const [name,value] of Object.entries({sex:'F',age:'78',educationYears:'14',mmse:'24',etiv:'1500'}))fill(w,`#longitudinal-form [name="${name}"]`,value);d.querySelector('[name="documented"]').checked=true;submit(w,'#longitudinal-form');await until(()=>d.querySelector('.form-error').textContent.includes('nWBV'),'partial MRI rejected');
+});
