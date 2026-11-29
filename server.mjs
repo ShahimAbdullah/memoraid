@@ -24,8 +24,10 @@ const dataDir=process.env.DATA_DIR || (process.env.VERCEL?'/tmp/memoraid':join(r
 const db=await openDatabase({url:process.env.TURSO_DATABASE_URL||(process.env.MEMORAID_LIBSQL_FILE?'file:'+join(dataDir,'libsql.db').split(String.fromCharCode(92)).join('/'):undefined),authToken:process.env.TURSO_AUTH_TOKEN,file:join(dataDir,'memoraid.sqlite')});
 if(process.env.VERCEL&&db.kind!=='turso')throw new Error('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN on Vercel; serverless functions have no lasting disk for SQLite.');
 await db.exec(SCHEMA);
-const resetOrigin=new URL(process.env.APP_URL||`http://localhost:${process.env.PORT||3000}`).origin;
-if(process.env.NODE_ENV==='production'&&(!process.env.SMTP_HOST||!process.env.MAIL_FROM||!process.env.APP_URL||!resetOrigin.startsWith('https://')))throw new Error('Production requires HTTPS APP_URL, SMTP_HOST and MAIL_FROM for email delivery.');
+// On Vercel the production address is provided automatically, so APP_URL is optional there.
+const appUrl=process.env.APP_URL||(process.env.VERCEL_PROJECT_PRODUCTION_URL?`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`:'');
+const resetOrigin=new URL(appUrl||`http://localhost:${process.env.PORT||3000}`).origin;
+if(process.env.NODE_ENV==='production'&&(!process.env.SMTP_HOST||!process.env.MAIL_FROM||!appUrl||!resetOrigin.startsWith('https://')))throw new Error('Production requires HTTPS APP_URL, SMTP_HOST and MAIL_FROM for email delivery.');
 const mailer=createMailTransport(process.env,dataDir);
 async function sendReset(email,token){
  const link=`${resetOrigin}/#reset=${token}`;
@@ -116,7 +118,7 @@ export async function handler(req,res){
    const content=readFileSync(requested);res.writeHead(200,{'Content-Type':types[extname(requested)]||'application/octet-stream','Content-Length':content.length,'Cache-Control':'no-cache'});return res.end(content);
   }
   const requestOrigin=`${process.env.NODE_ENV==='production'?'https':'http'}://${req.headers.host}`;
-  if(req.method!=='GET'&&req.headers.origin&&req.headers.origin!==requestOrigin&&!(process.env.APP_URL&&req.headers.origin===resetOrigin))fail(403,'Origin denied.');
+  if(req.method!=='GET'&&req.headers.origin&&req.headers.origin!==requestOrigin&&!(appUrl&&req.headers.origin===resetOrigin))fail(403,'Origin denied.');
   const b=req.method==='GET'?{}:await body(req,path==='/api/image'?1600000:64000);
   if(path==='/api/register'&&req.method==='POST'){
    throttle(req); const email=String(b.email??'').trim().toLowerCase(),name=text(b.name),role=b.role;

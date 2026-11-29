@@ -9,3 +9,5 @@ ai/output
 .cache
 *.apk
 tests
+.env.local
+.vercel

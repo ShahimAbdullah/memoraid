@@ -14,3 +14,5 @@ mobile/.runner-template/
 ai/data/
 *.apk
 mobile/android/.gradle/
+.vercel
+.env*
