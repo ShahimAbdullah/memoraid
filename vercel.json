@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "installCommand": "npm ci --omit=dev",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 30,
+      "includeFiles": "{public/models/**,public/cognitive-inference.js,public/longitudinal-inference.js,public/medicine-schedule.js,node_modules/libphonenumber-js/bundle/libphonenumber-max.js}"
+    }
+  },
+  "rewrites": [
+    {"source": "/api/(.*)", "destination": "/api/index"},
+    {"source": "/vendor/libphonenumber-max.js", "destination": "/api/index"},
+    {"source": "/phone-data.js", "destination": "/api/index"}
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {"key": "X-Content-Type-Options", "value": "nosniff"},
+        {"key": "Referrer-Policy", "value": "same-origin"},
+        {"key": "Content-Security-Policy", "value": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-src https://www.openstreetmap.org; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"}
+      ]
+    }
+  ]
+}

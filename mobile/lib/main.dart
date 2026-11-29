@@ -207,6 +207,14 @@ class _CareAppState extends State<CareApp> {
         'MemoraidExport',
         onMessageReceived: (message) => exportReport(message.message),
       )
+      ..addJavaScriptChannel(
+        'MemoraidSpeech',
+        onMessageReceived: (message) => handleSpeech(message.message),
+      )
+      ..addJavaScriptChannel(
+        'MemoraidDownload',
+        onMessageReceived: (message) => saveDownload(message.message),
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (value) {
@@ -239,7 +247,60 @@ class _CareAppState extends State<CareApp> {
           },
         ),
       );
+    speech.setMethodCallHandler((call) async {
+      if (call.method == 'done') {
+        await controller.runJavaScript(
+          'window.__memoraidSpeechDone && window.__memoraidSpeechDone(${jsonEncode(call.arguments)});',
+        );
+      }
+    });
     configure();
+  }
+
+  static const speech = MethodChannel('pk.memoraid/speech');
+  static const files = MethodChannel('pk.memoraid/files');
+
+  Future<void> handleSpeech(String message) async {
+    try {
+      final data = jsonDecode(message) as Map<String, dynamic>;
+      if (data['action'] == 'stop') {
+        await speech.invokeMethod<void>('stop');
+        return;
+      }
+      await speech.invokeMethod<bool>('speak', {
+        'id': '${data['id']}',
+        'text': '${data['text']}',
+        'rate': (data['rate'] as num?)?.toDouble() ?? 1.0,
+      });
+    } on PlatformException catch (error) {
+      await controller.runJavaScript(
+        'window.__memoraidSpeechDone && window.__memoraidSpeechDone(${jsonEncode('${jsonDecode(message)['id']}')});',
+      );
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message ?? 'Read aloud is unavailable.')),
+        );
+    } catch (_) {}
+  }
+
+  Future<void> saveDownload(String message) async {
+    try {
+      final data = jsonDecode(message) as Map<String, dynamic>;
+      final saved = await files.invokeMethod<bool>('saveFile', {
+        'name': '${data['name']}',
+        'mime': '${data['mime']}',
+        'data': '${data['data']}',
+      });
+      if (mounted && saved == true)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Saved ${data['name']}')),
+        );
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('The file could not be saved.')),
+        );
+    }
   }
 
   Future<void> configure() async {
@@ -258,7 +319,9 @@ class _CareAppState extends State<CareApp> {
         try {
           return await const MethodChannel(
                 'pk.memoraid/images',
-              ).invokeListMethod<String>('pickImage') ??
+              ).invokeListMethod<String>(
+                params.isCaptureEnabled ? 'captureImage' : 'pickImage',
+              ) ??
               <String>[];
         } on PlatformException {
           return <String>[];
@@ -293,7 +356,7 @@ class _CareAppState extends State<CareApp> {
           pageFormat: PdfPageFormat.a4,
           build: (_) => [
             pw.Text(
-              'MEMORAID - Exercise Report',
+              'MEMORAID - Cognitive Screening Report',
               style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
             ),
             pw.SizedBox(height: 12),
@@ -301,20 +364,26 @@ class _CareAppState extends State<CareApp> {
             pw.Text('Generated: ${data['generated']}'),
             pw.SizedBox(height: 18),
             pw.Text(
-              'Academic exercise scores only. No dementia diagnosis or risk estimate.',
+              '6CIT screening scores (0-28, lower is better): 0-7 normal, 8-9 mild, 10-28 significant impairment. A screening test, not a diagnosis.',
             ),
             pw.SizedBox(height: 18),
             pw.TableHelper.fromTextArray(
-              headers: ['Date', 'Overall', 'Memory', 'Attention', 'Reaction'],
+              headers: ['Date', 'Test', 'Result', 'Category'],
               data: tests
                   .map(
-                    (t) => [
-                      '${t['at']}',
-                      '${t['score']}%',
-                      '${t['memory']}%',
-                      '${t['attention']}%',
-                      '${t['reactionMs']} ms',
-                    ],
+                    (t) => t['method'] == '6cit-v1'
+                        ? [
+                            '${t['at']}',
+                            '6CIT screening',
+                            '${t['errorScore']}/28',
+                            '${t['label']}',
+                          ]
+                        : [
+                            '${t['at']}',
+                            'Older memory exercise',
+                            '${t['score']}/100',
+                            'Not a screening category',
+                          ],
                   )
                   .toList(),
             ),
@@ -338,7 +407,7 @@ class _CareAppState extends State<CareApp> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Memoraid · 1.0.1'),
+      title: const Text('Memoraid · 1.1.0'),
       toolbarHeight: 44,
       actions: [
         IconButton(

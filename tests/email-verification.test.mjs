@@ -10,7 +10,7 @@ import {createHash} from 'node:crypto';
 import {verificationToken} from './helpers/verification.mjs';
 let child,temp,db;const base='http://127.0.0.1:3102';
 async function call(path,data,cookie){const res=await fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:data?JSON.stringify(data):undefined});return {status:res.status,body:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};}
-before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-verification-'));child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'3102',DATA_DIR:temp,NODE_ENV:'development',SMTP_HOST:'',APP_URL:base},stdio:'ignore'});for(let i=0;i<50;i++){try{if((await call('health')).status===200){db=new DatabaseSync(join(temp,'memoraid.sqlite'));return;}}catch{}await delay(100);}throw new Error('Verification server did not start.');});
+before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-verification-'));child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'3102',DATA_DIR:temp,NODE_ENV:'development',SMTP_HOST:'',APP_URL:base},stdio:'ignore'});for(let i=0;i<300;i++){try{if((await call('health')).status===200){db=new DatabaseSync(join(temp,process.env.MEMORAID_LIBSQL_FILE?'libsql.db':'memoraid.sqlite'));return;}}catch{}await delay(100);}throw new Error('Verification server did not start.');});
 after(async()=>{db?.close();child.kill();await new Promise(resolve=>child.once('exit',resolve));await rm(temp,{recursive:true,force:true});});
 
 test('new accounts require a private, unexpired, single-use email confirmation',async()=>{

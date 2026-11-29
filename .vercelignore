@@ -1,0 +1,11 @@
+.env
+data
+tools
+tools.zip
+mobile
+ai/data
+ai/output
+.venv
+.cache
+*.apk
+tests

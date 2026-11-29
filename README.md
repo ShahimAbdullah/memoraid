@@ -18,7 +18,7 @@ cd D:\Project\memoraid
 Open **http://localhost:3000**. A portable Node runtime is included in `tools/` on this machine. On another computer, install Node.js 22.13 or newer, run `npm ci`, then `npm start`. The launcher installs the email dependency if needed. The server listens only on this computer by default.
 
 1. Click **Sign Up**, choose **Patient**, and create an account with a valid email from any provider and an eight-character or longer password. Patients of all ages can register. Choose the country code for each phone contact; the form shows the local and international formats and rejects invalid numbers. Use **Forgot password?** on the login screen for account recovery. New accounts must confirm an email verification link before signing in. See [EMAIL-VERIFICATION.md](EMAIL-VERIFICATION.md) for local testing and real email delivery.
-2. Open Memory Test and choose either the documented-MMSE research questionnaire or the 10-screen memory exercise. The research questionnaire requires a professional MMSE score; exercise answers are not substituted for it.
+2. Open Memory Test and take the **6CIT cognitive screening test** (all adult ages). It scores 0–28, lower is better: 0–7 normal, 8–9 mild impairment, 10–28 significant impairment. It is a validated screening test, not a diagnosis; a high score alerts linked caregivers and advises seeing a doctor. Patients aged 60 and over with a professionally documented MMSE score can also use the OASIS research models. Those models refuse younger ages because the OASIS data contains no people with dementia under 60.
 3. The result links to recommendations and the dashboard. Add medicines, mark them taken, complete daily activities, and play all four games.
 4. In **Caregiver**, copy the patient’s private connection code.
 5. In a private/incognito browser window, create a **Caregiver** account and link the patient using this code. This allows simultaneous patient and caregiver sessions.
@@ -40,8 +40,8 @@ For a server that runs independently of this PC, see [ONLINE-SETUP.md](ONLINE-SE
 | 2 Login | Email/password sign-in |
 | 3 Role Selection | Patient or caregiver, before registration |
 | 4 Create Account | Role-specific fields, with email added for login |
-| 5 Memory Test | Ten steps: memorization, orientation, attention, reaction, delayed recall |
-| 6 Analyzing | Exercise-score processing screen |
+| 5 Memory Test | 6CIT screening: year, month, name and address to remember, time, count 20→1, months backwards, recall — each step can be read aloud |
+| 6 Analyzing | Scores the 6CIT with its published weights |
 | 7 Result | Overall and domain scores; dementia stage explicitly unassessed |
 | 8 Home Dashboard | Six tiles: Retake Test, Progress, Medicine, GPS, Activities, Caregiver; SOS swipe reveal |
 | 9 Activities | Original books, calming music, manually logged walks, and four larger playable games |
@@ -67,7 +67,7 @@ This is a local academic database implementation. Firebase Auth, Firestore, Mong
 
 ## Assessment and AI status
 
-Memory Test now offers two paths: the existing exercise scores, and a **documented-MMSE research questionnaire**. Enter age, education, and the MMSE total from a professional assessment to run the trained OASIS model. Research results are saved separately and can be reopened in Progress.
+Memory Test offers the 6CIT screening test and, for ages 60+, a **documented-MMSE research questionnaire** and the OASIS-2 Demented/Nondemented model. Enter age, education, and the MMSE total from a professional assessment to run the trained OASIS models.
 
 The cognitive model achieved **66% accuracy and 57.9% balanced accuracy on 50 held-out participants**. It covers ages 60–96 and observed MMSE totals 14–30; other values receive no estimate. It predicts no-dementia, very-mild, and combined mild-or-moderate research categories. Severe dementia is unsupported. Registration and exercises remain open to all ages. These are experimental categories, not clinical diagnoses. See [source, training, and limitations](COGNITIVE-MODEL.md).
 

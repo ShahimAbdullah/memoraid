@@ -39,8 +39,8 @@ if (!$taskPublicUrl) {
   if ($taskProcess) { Stop-Process -Id $taskProcess.Id; $taskProcess = $null }
   if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) {
     Start-MemoraidServer
-    for ($taskTry = 0; $taskTry -lt 20; $taskTry++) { if (Test-MemoraidUrl 'http://127.0.0.1:3000') { break }; Start-Sleep -Milliseconds 300 }
-    if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'Memoraid did not start. Check data/server-logs/internet-demo-error.log.' }
+    for ($taskTry = 0; $taskTry -lt 120; $taskTry++) { if (Test-MemoraidUrl 'http://127.0.0.1:3000') { break }; Start-Sleep -Milliseconds 500 }
+    if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'Memoraid did not start within 60 seconds. Check data/server-logs/internet-demo-error.log.' }
   }
   # OpenSSH rejects private keys that other users can read. FAT32/exFAT drives (such as a USB project drive)
   # cannot store file permissions, so keep the key in the user's local profile, which is NTFS.
@@ -98,8 +98,8 @@ if ($taskOldOrigin -ne $taskPublicUrl) {
     # Wait for the stopped server to release port 3000, then start it and confirm it is healthy.
     for ($taskTry = 0; $taskTry -lt 20 -and (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue); $taskTry++) { Start-Sleep -Milliseconds 250 }
     Start-MemoraidServer
-    for ($taskTry = 0; $taskTry -lt 20; $taskTry++) { if (Test-MemoraidUrl 'http://127.0.0.1:3000') { break }; Start-Sleep -Milliseconds 300 }
-    if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'Memoraid did not start. Check data/server-logs/internet-demo-error.log.' }
+    for ($taskTry = 0; $taskTry -lt 120; $taskTry++) { if (Test-MemoraidUrl 'http://127.0.0.1:3000') { break }; Start-Sleep -Milliseconds 500 }
+    if (!(Test-MemoraidUrl 'http://127.0.0.1:3000')) { throw 'Memoraid did not start within 60 seconds. Check data/server-logs/internet-demo-error.log.' }
   }
 }
 if ($EnableStartup) {

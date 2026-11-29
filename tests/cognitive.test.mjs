@@ -12,7 +12,7 @@ const model=JSON.parse(await readFile(new URL('../public/models/cognitive-model.
 const fixture=JSON.parse(await readFile(new URL('./fixtures/cognitive-parity.json',import.meta.url),'utf8'));
 const base='http://127.0.0.1:3106';let child,temp;
 async function request(path,data,cookie){const response=await fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{})},body:data?JSON.stringify(data):undefined});return {status:response.status,body:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};}
-async function start(){child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'3106',DATA_DIR:temp,SMTP_HOST:'',NODE_ENV:'development',APP_URL:base},stdio:'ignore'});for(let i=0;i<80;i++){try{if((await request('health')).status===200)return;}catch{}await delay(100);}throw Error('Cognitive test server did not start');}
+async function start(){child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'3106',DATA_DIR:temp,SMTP_HOST:'',NODE_ENV:'development',APP_URL:base},stdio:'ignore'});for(let i=0;i<300;i++){try{if((await request('health')).status===200)return;}catch{}await delay(100);}throw Error('Cognitive test server did not start');}
 async function stop(){if(child?.exitCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited;}}
 before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-cognitive-'));await start();});
 after(async()=>{await stop();await rm(temp,{recursive:true,force:true});});

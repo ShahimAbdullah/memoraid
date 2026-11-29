@@ -9,7 +9,7 @@
    if(typeof input[key]!=='number'||!Number.isInteger(input[key])||input[key]<min||input[key]>max)throw Object.assign(new Error('Enter a valid '+label+'.'),{status:400});
   }
   const ageRange=model.metadata.age_range,mmseRange=model.metadata.mmse_range;
-  if(input.age<ageRange[0]||input.age>ageRange[1])throw Object.assign(new Error(`No research estimate is available for this age. The model covers ages ${ageRange[0]}–${ageRange[1]}. People of any age can still register and use the memory exercises.`),{status:422});
+  if(input.age<ageRange[0]||input.age>ageRange[1])throw Object.assign(new Error(`No research estimate is available for this age. The model covers ages ${ageRange[0]}–${ageRange[1]}. The research data has no people with dementia under 60. Please use the 6CIT screening test instead, which works for every adult age.`),{status:422});
   if(input.mmse<mmseRange[0]||input.mmse>mmseRange[1])throw Object.assign(new Error(`This MMSE score is outside the model's observed range (${mmseRange[0]}–${mmseRange[1]}). No category can be estimated; do not change the documented score.`),{status:422});
   return [input.age,input.education,input.mmse];
  }

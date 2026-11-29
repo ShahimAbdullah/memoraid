@@ -13,7 +13,7 @@ async function request(path,data,cookie,method=data?'POST':'GET'){
 }
 before(async()=>{
  temp=await mkdtemp(join(tmpdir(),'memoraid-test-'));child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'3099',DATA_DIR:temp,APP_URL:'https://demo.example.test',SMTP_HOST:'',NODE_ENV:'development'},stdio:'ignore'});
- for(let i=0;i<40;i++){try{if((await request('health')).status===200)return;}catch{}await delay(100);}throw new Error('Test server did not start.');
+ for(let i=0;i<300;i++){try{if((await request('health')).status===200)return;}catch{}await delay(100);}throw new Error('Test server did not start.');
 });
 after(async()=>{if(child&&!child.killed){child.kill();await new Promise(r=>child.once('exit',r));}if(temp)await rm(temp,{recursive:true,force:true});});
 test('patient and caregiver workflow, consent and authorization',async()=>{
@@ -27,9 +27,10 @@ test('patient and caregiver workflow, consent and authorization',async()=>{
  assert.equal((await request('medicine/toggle',{id:med.id},pc)).status,200);
  assert.equal((await request('state',null,cc)).body.patients[0].state.medicines[0].taken.length,1);
  assert.equal((await request('activity',{id:'walk'},pc)).status,200);
- const start=await request('assessment/start',{},pc);const now=new Date(),parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Karachi',year:'numeric',month:'long',weekday:'long'}).formatToParts(now),part=t=>parts.find(p=>p.type===t).value;
- const answers=['memorized',part('weekday'),part('month'),part('year'),'93','21','world','6',500,'apple house book tree car'];
- const result=await request('assessment',{attempt:start.body.id,answers},pc);assert.equal(result.status,201);assert.equal(result.body.result.score,100);
+ const start=await request('assessment/start',{},pc);assert.equal(start.body.address.length,5);assert.equal(start.body.test,'6cit-v1');
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Karachi',year:'numeric',month:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+ const answers=[parts.year,parts.month,`${parts.hour}:${parts.minute}`,Array.from({length:20},(_,i)=>20-i).join(' '),'December November October September August July June May April March February January',start.body.address.join(' ')];
+ const result=await request('assessment',{attempt:start.body.id,answers},pc);assert.equal(result.status,201);assert.equal(result.body.result.errorScore,0);assert.equal(result.body.result.category,'normal');assert.equal(result.body.result.diagnostic,false);
  assert.equal((await request('assessment',{attempt:start.body.id,answers},pc)).status,400);
  assert.equal((await request('assessment/start',{},cc)).status,403);
  assert.equal((await request('location',{lat:31.52,lng:74.35,accuracy:10},pc)).status,200);

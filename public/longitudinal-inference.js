@@ -24,7 +24,7 @@
   for(const feature of variant.features){
    if(feature==='Sex')continue;
    const [min,max]=variant.ranges[feature];
-   if(values[feature]<min||values[feature]>max)throw fail(`This ${names[feature]} is outside the model's observed range (${min}–${max}). No category can be estimated; do not change a documented value to fit the range.`,422);
+   if(values[feature]<min||values[feature]>max)throw fail(`This ${names[feature]} is outside the model's observed range (${min}–${max}). No category can be estimated; do not change a documented value to fit the range.${feature==='Age'&&values.Age<min?' The research data has no people with dementia under 60. Please use the 6CIT screening test instead.':''}`,422);
   }
   return {variantName,variant,features:variant.features.map(f=>values[f])};
  }
