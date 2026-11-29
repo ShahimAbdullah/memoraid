@@ -40,7 +40,13 @@ async function queueVerification(id,email,conn=db){
  const token=randomBytes(32).toString('hex');
  await conn.run('INSERT INTO email_verifications VALUES(?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET hash=excluded.hash,expires=excluded.expires,sent_at=excluded.sent_at',id,sha(token),Date.now()+24*60*60000,Date.now());
  const message={from:process.env.MAIL_FROM,to:email,subject:'Verify your Memoraid email',text:`Confirm your email address to finish creating your Memoraid account:\n${resetOrigin}/#verify=${token}\n\nThis link expires in 24 hours and can be used once. If you did not create this account, ignore this message.`};
- setImmediate(()=>{void (async()=>{if(mailer){await mailer.sendMail(message);return;}const outbox=join(dataDir,'verification-outbox');mkdirSync(outbox,{recursive:true,mode:0o700});writeFileSync(join(outbox,`${randomUUID()}.json`),JSON.stringify({...message,createdAt:new Date().toISOString()},null,2),{mode:0o600,flag:'wx'});})().catch(()=>console.error('Verification-email delivery failed. Check mail configuration.'));});
+ return async()=>{if(mailer){await mailer.sendMail(message);return;}const outbox=join(dataDir,'verification-outbox');mkdirSync(outbox,{recursive:true,mode:0o700});writeFileSync(join(outbox,`${randomUUID()}.json`),JSON.stringify({...message,createdAt:new Date().toISOString()},null,2),{mode:0o600,flag:'wx'});};
+}
+// Serverless functions are frozen once the response is sent, so on Vercel email is sent before replying.
+// Locally it is sent in the background so the reply is not delayed. Failures are logged without secrets.
+async function deliver(send,label){
+ const run=()=>send().catch(e=>console.error(`${label} delivery failed: ${[e.code,e.responseCode,e.command].filter(Boolean).join(' ')||e.message}`));
+ if(process.env.VERCEL)await run();else setImmediate(()=>void run());
 }
 const verificationRequired=async id=>Boolean(await db.get('SELECT 1 FROM email_verifications WHERE user_id=? AND verified_at IS NULL',id));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi'}).format(new Date());
@@ -129,9 +135,10 @@ export async function handler(req,res){
    const phone=contactNumber(b.phone,b.phoneCountry),emergency=contactNumber(b.emergency,b.emergencyCountry,'emergency contact number');
    if(await db.get('SELECT id FROM users WHERE email=?',email))fail(409,'This email is already registered.');
    const salt=randomBytes(16).toString('hex'),id=randomUUID();
+   let sendVerification;
    await db.transaction(async tx=>{
    await tx.run('INSERT INTO users(id,email,password,salt,name,role,age,phone,emergency,link_code) VALUES(?,?,?,?,?,?,?,?,?,?)',id,email,scryptSync(b.password,salt,64).toString('hex'),salt,name,role,role==='patient'?age:null,phone,emergency,role==='patient'?randomBytes(6).toString('hex').toUpperCase():null);
-   await save(id,empty(),tx);await queueVerification(id,email,tx);});return response(res,201,{verificationRequired:true,email,delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
+   await save(id,empty(),tx);sendVerification=await queueVerification(id,email,tx);});await deliver(sendVerification,'Verification-email');return response(res,201,{verificationRequired:true,email,delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
   }
   if(path==='/api/verify-email'&&req.method==='POST'){
    throttle(req,'verification');if(typeof b.token!=='string'||!/^[a-f0-9]{64}$/.test(b.token))fail(400,'This verification link is invalid or expired. Request a new link.');
@@ -143,7 +150,7 @@ export async function handler(req,res){
   if(path==='/api/resend-verification'&&req.method==='POST'){
    throttle(req);const email=String(b.email??'').trim().toLowerCase();if(!validEmail(email))fail(400,'Enter the correct email.');
    const account=await db.get('SELECT u.id,v.sent_at FROM users u JOIN email_verifications v ON v.user_id=u.id WHERE u.email=? AND v.verified_at IS NULL',email);
-   if(account&&account.sent_at<Date.now()-60000)await queueVerification(account.id,email);
+   if(account&&account.sent_at<Date.now()-60000)await deliver(await queueVerification(account.id,email),'Verification-email');
    return response(res,202,{message:'If this address has a pending account, a verification link has been requested. Please allow one minute between requests.',delivery:mailer?'email':'local'});
   }
   if(path==='/api/login'&&req.method==='POST'){
@@ -164,7 +171,7 @@ export async function handler(req,res){
     const resetToken=randomBytes(32).toString('hex');
     await db.run('INSERT INTO password_resets VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET hash=excluded.hash,expires=excluded.expires',sha(resetToken),account.id,Date.now()+30*60000);
     // Queue delivery without making response timing or delivery failures disclose account existence.
-    setImmediate(()=>void sendReset(email,resetToken).catch(()=>console.error('Password-reset delivery failed. Check mail configuration.')));
+    await deliver(()=>sendReset(email,resetToken),'Password-reset');
    }
    return response(res,200,{message:'If an account uses this email, a reset link has been sent.',delivery:mailer?'email':'local'});
   }
