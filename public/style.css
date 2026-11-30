@@ -36,3 +36,39 @@
 .reader-main{min-height:64px;font-size:20px;margin-bottom:12px}.reader-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.reader-grid .btn{min-height:58px;font-size:17px}.reader-grid .full-span{grid-column:1/-1}
 .address-card{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;background:#e5f3ef;border-radius:16px;padding:26px 18px;margin:18px 0}.address-card span{background:#fff;border-radius:12px;padding:12px 16px;font-size:24px;font-weight:700;color:var(--dark);box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .sixcit-score{font-size:72px;font-weight:800;line-height:1;margin:16px 0 6px}.sixcit-score span{font-size:24px;color:var(--muted);font-weight:600}.sixcit-scale{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:16px 0}.sixcit-scale span{border:1px solid var(--line);border-radius:20px;padding:6px 12px;font-size:13px;color:var(--muted)}.sixcit-scale span.on{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}.sixcit-panel{border:2px solid var(--teal)}
+
+.brand img{height:40px;object-fit:cover}
+.splash-logo{width:96px;height:96px;border-radius:26px;overflow:hidden;background:#137872}
+.splash-logo img{width:100%;height:100%;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.avatar.photo{object-fit:cover;padding:0;background:#e4f1ef}
+.avatar.large{width:64px;height:64px;font-size:24px}
+.photo-picker{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;flex-shrink:0}
+.photo-edit{position:absolute;top:40px;left:42px;width:30px;height:30px;border-radius:50%;background:var(--teal);color:white;display:grid;place-items:center;font-size:14px;cursor:pointer;border:2px solid white;box-shadow:0 2px 6px #153c3430}
+.photo-remove{font-size:12px;padding:4px 0 0}
+.status-pill{display:inline-flex;align-items:center;padding:5px 10px;border-radius:20px;font-size:12px;font-weight:600;background:#eef1f0;color:#55615e;border:1px solid transparent;white-space:nowrap}
+.status-pill.due{background:#fff4dc;border-color:#f0d58e;color:#7a5a00}
+.status-pill.missed{background:#fdeceb;border-color:#f3c2bd;color:#a8322a}
+.routine-row .end{align-items:center;flex-wrap:nowrap}
+.routine-row.done b{color:#55615e}
+.routine-row.due{background:#fffaf0;margin:0 -12px;padding-left:12px;padding-right:12px;border-radius:12px}
+.reminder-summary h2{margin:6px 0 4px}
+.reminder-summary p{margin:0}
+.reminder-medicine{display:flex;align-items:center;gap:14px;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.reminder-medicine b,.reminder-medicine small{display:block}
+.reminder-medicine .badge-icon{margin:0;background:#fdeceb}
+.reminder-medicine .end{color:var(--teal);font-weight:600}
+.routine-list{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.routine-edit{display:grid;grid-template-columns:24px minmax(0,1fr) 132px;grid-template-areas:'check name time';align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.routine-edit.editable{grid-template-columns:24px minmax(0,1fr) 132px 28px;grid-template-areas:'check name name remove' '. time . .'}
+.routine-edit>input[type=checkbox]{grid-area:check}.routine-edit .routine-name{grid-area:name}.routine-edit input[type=time]{grid-area:time}.routine-edit .text-btn{grid-area:remove}
+.routine-group{margin:14px 0 2px;font-size:15px}
+.routine-edit input[type=checkbox]{width:20px;height:20px;accent-color:var(--teal)}
+.routine-edit input[type=text],.routine-edit input[type=time]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;min-width:0}
+.routine-edit .text-btn{padding:4px;color:var(--danger)}
+.reminder-big-icon{font-size:64px;margin:12px 0 4px}
+.routine-row small{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px}
+.routine-row .status-pill{padding:2px 8px;font-size:11px}
+.routine-row .btn,.reminder-medicine .end{white-space:nowrap}
+.profile-btn .avatar{width:100%;height:100%;border-radius:inherit}
+.profile-btn:has(.avatar){padding:0;overflow:hidden}

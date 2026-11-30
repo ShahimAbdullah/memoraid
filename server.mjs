@@ -71,7 +71,7 @@ function contactNumber(value,country='PK',label='phone number'){
  if(!isSupportedCountry(country)||raw.length>80||!/^\+?[0-9\s().-]+$/.test(raw))fail(400,message);
  const number=parsePhoneNumberFromString(raw,{defaultCountry:country,extract:false});if(!number?.isValid()||number.ext)fail(400,message);return number.number;
 }
-const Med=globalThis.MemoraidMedicine;
+const Med=globalThis.MemoraidMedicine,Routine=globalThis.MemoraidRoutine;
 const optionalDate=(v,label)=>{const d=text(v,10);if(d&&!Med.isDate(d))fail(400,'Enter a valid '+label+'.');return d;};
 const optionalNumber=(v,label,min,max,integer=true)=>{if(v===undefined||v===null||String(v).trim()==='')return null;const n=Number(v);if(!Number.isFinite(n)||n<min||n>max||(integer&&!Number.isInteger(n)))fail(400,'Enter a valid '+label+'.');return n;};
 async function ownImage(patient,id){if(!id)return '';const row=await db.get('SELECT patient FROM images WHERE id=?',text(id,64));if(!row||row.patient!==patient)fail(400,'Image not found. Upload it again.');return text(id,64);}
@@ -290,6 +290,30 @@ export async function handler(req,res){
    const id=await patientTarget(u,b.patient),s=await record(id),appointment=text(b.nextAppointment,16);
    if(appointment&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(appointment))fail(400,'Enter a valid appointment date and time.');
    s.doctor={name:text(b.name),phone:contactNumber(b.phone,b.phoneCountry,'doctor phone number'),clinic:text(b.clinic,160),nextAppointment:appointment};await save(id,s);return response(res,200,{ok:true});
+  }
+  if(path==='/api/photo'&&req.method==='PUT'){
+   const id=await patientTarget(u,b.patient),s=await record(id),imageId=await ownImage(id,b.imageId);
+   if(s.photoId&&s.photoId!==imageId)await deleteImage(s.photoId);
+   if(imageId)s.photoId=imageId;else delete s.photoId;await save(id,s);return response(res,200,{ok:true,photoId:imageId});
+  }
+  if(path==='/api/routine'&&req.method==='PUT'){
+   const id=await patientTarget(u,b.patient),s=await record(id);
+   if(!Array.isArray(b.items)||b.items.length>40)fail(400,'Send up to 40 reminders.');
+   const seen=new Set(),items=b.items.map(r=>{
+    const kind=r?.kind,name=text(r?.name,80),time=text(r?.time,5);
+    if(!Routine.KINDS[kind]||!name||!Med.isTime(time))fail(400,'Each reminder needs a name and a valid time.');
+    let rid=text(r.id,40);if(!/^[a-z0-9-]{1,40}$/.test(rid)||seen.has(rid))rid=randomUUID();seen.add(rid);
+    return {id:rid,kind,name,time,enabled:r.enabled!==false};
+   });
+   s.routine={items,done:s.routine?.done||{}};await save(id,s);return response(res,200,{ok:true});
+  }
+  if(path==='/api/routine/done'&&req.method==='POST'){
+   patientOnly(u);const s=await record(u.id),item=Routine.items(s).find(r=>r.id===b.id);if(!item)fail(404,'Reminder not found.');
+   const date=today(),cutoff=Med.addDays(date,-14);s.routine||={items:Routine.items(s),done:{}};s.routine.done||={};
+   const done=s.routine.done[date]||={},wasDone=Boolean(done[item.id]);
+   if(wasDone)delete done[item.id];else done[item.id]=new Date().toISOString();
+   for(const d of Object.keys(s.routine.done))if(d<cutoff||!Object.keys(s.routine.done[d]).length)delete s.routine.done[d];
+   await save(u.id,s);return response(res,200,{ok:true,done:!wasDone});
   }
   if(path==='/api/medicine/review'&&req.method==='POST'){
    const id=await patientTarget(u,b.patient),s=await record(id);s.interactionReview={names:Med.activeNames(s.medicines),at:new Date().toISOString(),by:u.name,note:text(b.note,200)};await save(id,s);return response(res,200,{ok:true});

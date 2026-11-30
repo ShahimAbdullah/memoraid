@@ -47,4 +47,25 @@
  function lowStock(m){return Number.isFinite(m.quantity)&&m.quantity<=(Number.isFinite(m.lowStock)?m.lowStock:5);}
  function activeNames(medicines,date=localNow().date){return [...new Set((medicines||[]).filter(m=>!m.endDate||m.endDate>=date).map(m=>m.name.trim().toLowerCase()))].sort();}
  root.MemoraidMedicine={TIME_ZONE,MISSED_AFTER_MINUTES,MEALS,DAY_NAMES,isTime,isDate,minutes,localNow,addDays,weekday,times,days,takenAt,scheduledOn,status,slot,dosesOn,completion,lowStock,activeNames};
+
+ // Daily routine reminders (namaz, meals, health). Namaz times are starting values for Karachi;
+ // each family sets the times their local mosque uses.
+ const ROUTINE_KINDS={namaz:{label:'Namaz',icon:'🕌'},meal:{label:'Meals',icon:'🍽️'},health:{label:'Health',icon:'❤️'}};
+ const ROUTINE_DEFAULTS=[
+  ['fajr','namaz','Fajr','05:45'],['zuhr','namaz','Zuhr','12:45'],['asr','namaz','Asr','16:00'],['maghrib','namaz','Maghrib','17:45'],['isha','namaz','Isha','19:30'],
+  ['breakfast','meal','Breakfast','08:00'],['lunch','meal','Lunch','13:30'],['dinner','meal','Dinner','20:00'],
+  ['water','health','Drink a glass of water','11:00'],['bp','health','Check blood pressure','09:30'],['walk','health','Take a short walk','17:00']
+ ].map(([id,kind,name,time])=>({id,kind,name,time,enabled:true}));
+ function routineItems(state){
+  const items=Array.isArray(state?.routine?.items)?state.routine.items:ROUTINE_DEFAULTS;
+  return items.filter(r=>ROUTINE_KINDS[r.kind]&&isTime(r.time)).slice().sort((a,b)=>minutes(a.time)-minutes(b.time));
+ }
+ function routineDone(state,date){return state?.routine?.done?.[date]||{};}
+ // done | due (within the hour after its time) | missed | upcoming
+ function routineStatus(item,state,now=localNow()){
+  if(routineDone(state,now.date)[item.id])return 'done';
+  const late=minutes(now.time)-minutes(item.time);
+  return late<0?'upcoming':late<=MISSED_AFTER_MINUTES?'due':'missed';
+ }
+ root.MemoraidRoutine={KINDS:ROUTINE_KINDS,DEFAULTS:ROUTINE_DEFAULTS,items:routineItems,doneOn:routineDone,status:routineStatus};
 })(typeof window==='object'?window:globalThis);
