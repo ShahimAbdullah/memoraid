@@ -3,7 +3,13 @@
 // In a normal browser neither channel exists and this file does nothing.
 (function(root){
  'use strict';
- const speechChannel=root.MemoraidSpeech,downloadChannel=root.MemoraidDownload;
+ const speechChannel=root.MemoraidSpeech,downloadChannel=root.MemoraidDownload,reminderChannel=root.MemoraidReminders;
+ // Phone reminders that sound while the app is closed (Android app 1.2.0 and later).
+ if(reminderChannel&&typeof reminderChannel.postMessage==='function'){
+  const native={available:true,status:null,send(action,payload){reminderChannel.postMessage(JSON.stringify({action,payload}));}};
+  root.MemoraidNativeReminders=native;
+  root.__memoraidReminderStatus=status=>{native.status=status;root.dispatchEvent(new root.CustomEvent('memoraid-reminder-status',{detail:status}));};
+ }
  if(speechChannel&&typeof speechChannel.postMessage==='function'){
   const waiting=new Map();let sequence=0,current='';
   function Utterance(text){this.text=String(text??'');this.rate=1;this.lang='en-US';this.onend=null;this.onerror=null;}

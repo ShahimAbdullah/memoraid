@@ -1,4 +1,5 @@
-param([string]$ServerUrl = 'http://10.0.2.2:3000')
+# Builds a small release APK for 64-bit phones by default. -DebugBuild makes the large development APK instead.
+param([string]$ServerUrl = 'http://10.0.2.2:3000', [switch]$DebugBuild)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $taskRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -42,15 +43,27 @@ if ($taskGradle) {
   try {
     $ErrorActionPreference = 'Continue'
     & $taskGradle --stop
-    & $taskGradle :app:assembleDebug --no-daemon '-Ptarget-platform=android-arm,android-arm64' '-Ptarget=lib/main.dart' '-Pmemoraid.precompiledDebug=true' "-Pdart-defines=$taskDefines" "-Dorg.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -Djava.io.tmpdir=$($taskTemp.Replace('\','/'))"
+    $taskJvm = "-Dorg.gradle.jvmargs=-Xmx3G -XX:MaxMetaspaceSize=1G -Djava.io.tmpdir=$($taskTemp.Replace('\','/'))"
+    if ($DebugBuild) {
+      & $taskGradle :app:assembleDebug --no-daemon '-Ptarget-platform=android-arm,android-arm64' '-Ptarget=lib/main.dart' '-Pmemoraid.precompiledDebug=true' "-Pdart-defines=$taskDefines" $taskJvm
+    } else {
+      # The NDK strips Flutter's debug symbols. Use the one in the project SDK, else the usual Android Studio one.
+      $taskNdk = @((Join-Path $taskRoot 'tools/android-sdk/ndk'), (Join-Path $env:LOCALAPPDATA 'Android/Sdk/ndk')) |
+        Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory } |
+        Sort-Object Name -Descending | Select-Object -First 1
+      if (!$taskNdk) { throw 'A release APK needs the Android NDK. Install it from Android Studio (SDK Manager > SDK Tools > NDK), or use -DebugBuild.' }
+      & $taskGradle :app:assembleRelease --no-daemon '-Ptarget-platform=android-arm64' '-Ptarget=lib/main.dart' '-Pmemoraid.precompiledRelease=true' "-Pmemoraid.ndkPath=$($taskNdk.FullName.Replace('\','/'))" "-Pdart-defines=$taskDefines" $taskJvm
+    }
     $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { throw 'Android packaging failed.' }
   } finally { $ErrorActionPreference = 'Stop'; Pop-Location }
 } else {
-  & $taskFlutter build apk --debug --target-platform android-arm,android-arm64 "--dart-define=MEMORAID_URL=$ServerUrl"
+  if ($DebugBuild) { & $taskFlutter build apk --debug --target-platform android-arm,android-arm64 "--dart-define=MEMORAID_URL=$ServerUrl" }
+  else { & $taskFlutter build apk --release --target-platform android-arm64 "--dart-define=MEMORAID_URL=$ServerUrl" }
   if ($LASTEXITCODE -ne 0) { throw 'Android packaging failed.' }
 }
-$taskApk = Join-Path $PSScriptRoot 'build/app/outputs/apk/debug/app-debug.apk'
-if (!(Test-Path -LiteralPath $taskApk)) { $taskApk = Join-Path $PSScriptRoot 'build/app/outputs/flutter-apk/app-debug.apk' }
+$taskKind = if ($DebugBuild) { 'debug' } else { 'release' }
+$taskApk = Join-Path $PSScriptRoot "build/app/outputs/apk/$taskKind/app-$taskKind.apk"
+if (!(Test-Path -LiteralPath $taskApk)) { $taskApk = Join-Path $PSScriptRoot "build/app/outputs/flutter-apk/app-$taskKind.apk" }
 Copy-Item -LiteralPath $taskApk -Destination (Join-Path $taskRoot 'Memoraid.apk') -Force
 Write-Host "APK ready: $(Join-Path $taskRoot 'Memoraid.apk')"

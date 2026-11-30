@@ -109,6 +109,34 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+        // Phone reminders that sound while the app is closed (see ReminderAlarms.kt).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pk.memoraid/reminders")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "sync" -> { ReminderScheduler.sync(this, call.arguments as String); result.success(ReminderScheduler.status(this)) }
+                        "status" -> result.success(ReminderScheduler.status(this))
+                        "test" -> {
+                            val sample = org.json.JSONObject()
+                                .put("id", "memoraid-test")
+                                .put("title", "Memoraid reminder")
+                                .put("body", "This is how your reminders will sound when the app is closed.")
+                                .put("speech", "This is a Memoraid reminder. Your reminders will sound like this.")
+                            ReminderScheduler.alert(this, sample) {}
+                            result.success(true)
+                        }
+                        "exactAlarmSettings" -> {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+                            }
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: Exception) {
+                    result.error("REMINDERS_FAILED", error.message ?: "Reminders could not be updated.", null)
+                }
+            }
         val preferences = getSharedPreferences("memoraid", MODE_PRIVATE)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pk.memoraid/settings")
             .setMethodCallHandler { call, result ->
@@ -160,6 +188,15 @@ class MainActivity : FlutterActivity() {
             result.error("CAMERA_UNAVAILABLE", "The camera could not open.", null)
         }
     }
+
+    companion object {
+        /** True while Memoraid is on screen; the web page then shows reminders itself. */
+        @Volatile var visible = false
+    }
+
+    override fun onResume() { super.onResume(); visible = true }
+
+    override fun onPause() { visible = false; super.onPause() }
 
     override fun onDestroy() {
         tts?.shutdown()

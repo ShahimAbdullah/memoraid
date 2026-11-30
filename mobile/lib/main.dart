@@ -215,6 +215,10 @@ class _CareAppState extends State<CareApp> {
         'MemoraidDownload',
         onMessageReceived: (message) => saveDownload(message.message),
       )
+      ..addJavaScriptChannel(
+        'MemoraidReminders',
+        onMessageReceived: (message) => handleReminders(message.message),
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (value) {
@@ -281,6 +285,41 @@ class _CareAppState extends State<CareApp> {
           SnackBar(content: Text(error.message ?? 'Read aloud is unavailable.')),
         );
     } catch (_) {}
+  }
+
+  static const reminders = MethodChannel('pk.memoraid/reminders');
+
+  /// Phone reminders that sound while the app is closed. The web page sends
+  /// {action: enable | sync | status | test, payload}; the result goes back
+  /// to window.__memoraidReminderStatus.
+  Future<void> handleReminders(String message) async {
+    Object? status;
+    try {
+      final data = jsonDecode(message) as Map<String, dynamic>;
+      final action = data['action'];
+      if (action == 'enable') {
+        await Permission.notification.request();
+        if (await Permission.ignoreBatteryOptimizations.isDenied) {
+          await Permission.ignoreBatteryOptimizations.request();
+        }
+        status = await reminders.invokeMethod('status');
+        if (status is Map && status['exact'] == false) {
+          await reminders.invokeMethod('exactAlarmSettings');
+        }
+      } else if (action == 'sync') {
+        status = await reminders.invokeMethod('sync', jsonEncode(data['payload']));
+      } else if (action == 'test') {
+        await reminders.invokeMethod('test');
+        status = await reminders.invokeMethod('status');
+      } else {
+        status = await reminders.invokeMethod('status');
+      }
+    } catch (error) {
+      status = {'error': '$error'};
+    }
+    await controller.runJavaScript(
+      'window.__memoraidReminderStatus && window.__memoraidReminderStatus(${jsonEncode(status)});',
+    );
   }
 
   Future<void> saveDownload(String message) async {

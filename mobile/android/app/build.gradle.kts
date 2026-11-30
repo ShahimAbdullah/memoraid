@@ -9,13 +9,21 @@ android {
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
-    // This shell has no C/C++ source. For a development APK, package the
-    // precompiled Flutter/plugin libraries without stripping their symbols.
-    // Release builds retain the standard Flutter NDK configuration.
-    if (project.hasProperty("memoraid.precompiledDebug")) {
+    // This shell has no C/C++ source, so the CMake step is skipped and the
+    // precompiled Flutter libraries are packaged compressed (smaller APK file).
+    // A development APK keeps their debug symbols; a release APK has them
+    // stripped with the NDK given by memoraid.ndkPath.
+    val precompiledDebug = project.hasProperty("memoraid.precompiledDebug")
+    val precompiledRelease = project.hasProperty("memoraid.precompiledRelease")
+    if (precompiledDebug || precompiledRelease) {
         externalNativeBuild.cmake.path = null
-        packagingOptions.jniLibs.keepDebugSymbols.add("**/*.so")
         packagingOptions.jniLibs.useLegacyPackaging = true
+    }
+    if (precompiledDebug) {
+        packagingOptions.jniLibs.keepDebugSymbols.add("**/*.so")
+    }
+    if (project.hasProperty("memoraid.ndkPath")) {
+        ndkPath = project.property("memoraid.ndkPath") as String
     }
 
     compileOptions {

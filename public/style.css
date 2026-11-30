@@ -72,3 +72,4 @@
 .routine-row .btn,.reminder-medicine .end{white-space:nowrap}
 .profile-btn .avatar{width:100%;height:100%;border-radius:inherit}
 .profile-btn:has(.avatar){padding:0;overflow:hidden}
+.phone-reminders .settings-row{padding:0;border:0}
