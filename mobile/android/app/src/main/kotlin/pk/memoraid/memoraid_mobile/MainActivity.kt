@@ -1,7 +1,18 @@
 package pk.memoraid.memoraid_mobile
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognizerIntent
+import android.telephony.SmsManager
+import java.text.SimpleDateFormat
+import java.util.Date
 import android.net.Uri
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
@@ -25,6 +36,8 @@ class MainActivity : FlutterActivity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var speechChannel: MethodChannel? = null
+    private val listenRequestCode = 7464
+    private var pendingListen: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -109,6 +122,16 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+        // Speaking answers, the SOS text message and the step counter.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pk.memoraid/care")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "listen" -> listen(result)
+                    "sms" -> sendSms(call.argument<String>("number") ?: "", call.argument<String>("message") ?: "", result)
+                    "steps" -> readSteps(result)
+                    else -> result.notImplemented()
+                }
+            }
         // Phone reminders that sound while the app is closed (see ReminderAlarms.kt).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pk.memoraid/reminders")
             .setMethodCallHandler { call, result ->
@@ -162,6 +185,70 @@ class MainActivity : FlutterActivity() {
                 }
             }
     }
+    private fun listen(result: MethodChannel.Result) {
+        if (pendingListen != null) { result.error("LISTEN_BUSY", "Already listening.", null); return }
+        try {
+            pendingListen = result
+            startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Say your answer")
+            }, listenRequestCode)
+        } catch (_: Exception) {
+            pendingListen = null
+            result.error("LISTEN_UNAVAILABLE", "Speech input is not available on this phone. Please type.", null)
+        }
+    }
+
+    private fun sendSms(number: String, message: String, result: MethodChannel.Result) {
+        try {
+            val manager: SmsManager = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                getSystemService(SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION") SmsManager.getDefault()
+            }
+            manager.sendMultipartTextMessage(number, null, manager.divideMessage(message), null, null)
+            result.success(true)
+        } catch (_: Exception) {
+            result.success(false)
+        }
+    }
+
+    // The sensor counts steps since the phone started, so today's total is measured from the
+    // last reading of an earlier day.
+    private fun readSteps(result: MethodChannel.Result) {
+        val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val counter = sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        if (counter == null) { result.success(null); return }
+        val handler = Handler(Looper.getMainLooper())
+        var answered = false
+        lateinit var listener: SensorEventListener
+        val answer = { total: Int? ->
+            if (!answered) {
+                answered = true
+                sensors.unregisterListener(listener)
+                result.success(total?.let { stepsToday(it) })
+            }
+        }
+        listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) { answer(event.values[0].toInt()) }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        sensors.registerListener(listener, counter, SensorManager.SENSOR_DELAY_UI)
+        handler.postDelayed({ answer(null) }, 4000)
+    }
+
+    private fun stepsToday(total: Int): Int {
+        val prefs = getSharedPreferences("memoraid_steps", MODE_PRIVATE)
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val last = prefs.getInt("last", total)
+        var base = prefs.getInt("base", total)
+        if (prefs.getString("day", "") != today) base = if (total >= last) last else 0
+        else if (total < base) base = 0 // the phone restarted
+        prefs.edit().putString("day", today).putInt("base", base).putInt("last", total).apply()
+        return total - base
+    }
+
     private fun finished(utteranceId: String?) {
         runOnUiThread { speechChannel?.invokeMethod("done", utteranceId ?: "") }
     }
@@ -207,6 +294,13 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Android activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == listenRequestCode) {
+            val callback = pendingListen
+            pendingListen = null
+            val words = if (resultCode == Activity.RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) else null
+            callback?.success(words?.firstOrNull() ?: "")
+            return
+        }
         if (requestCode == cameraRequestCode) {
             val callback = pendingImage
             pendingImage = null

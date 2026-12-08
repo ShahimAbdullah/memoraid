@@ -50,7 +50,7 @@
 
  // Daily routine reminders (namaz, meals, health). Namaz times are starting values for Karachi;
  // each family sets the times their local mosque uses.
- const ROUTINE_KINDS={namaz:{label:'Namaz',icon:'🕌'},meal:{label:'Meals',icon:'🍽️'},health:{label:'Health',icon:'❤️'}};
+ const ROUTINE_KINDS={namaz:{label:'Namaz',icon:'🕌'},meal:{label:'Meals',icon:'🍽️'},health:{label:'Health',icon:'❤️'},other:{label:'My reminders',icon:'🔔'}};
  const ROUTINE_DEFAULTS=[
   ['fajr','namaz','Fajr','05:45'],['zuhr','namaz','Zuhr','12:45'],['asr','namaz','Asr','16:00'],['maghrib','namaz','Maghrib','17:45'],['isha','namaz','Isha','19:30'],
   ['breakfast','meal','Breakfast','08:00'],['lunch','meal','Lunch','13:30'],['dinner','meal','Dinner','20:00'],

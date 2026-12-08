@@ -1,6 +1,7 @@
 import http from 'node:http';
 import './public/cognitive-inference.js';
 import './public/longitudinal-inference.js';
+import './public/stage-inference.js';
 import './public/medicine-schedule.js';
 import {openDatabase,SCHEMA} from './db.mjs';
 import {randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash} from 'node:crypto';
@@ -10,7 +11,7 @@ import {parsePhoneNumberFromString,getCountries,getCountryCallingCode,getExample
 import phoneExamples from 'libphonenumber-js/mobile/examples';
 import {dirname, join, extname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {scoreAssessment,addressFor} from './scoring.mjs';
+import {scoreAssessment,addressFor,pictureTaskFor,nextTestAt} from './scoring.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
 if(existsSync(join(root,'.env')))process.loadEnvFile(join(root,'.env'));
@@ -18,6 +19,8 @@ const cognitiveModelPath=join(root,'public/models/cognitive-model.json');
 const cognitiveModel=existsSync(cognitiveModelPath)?JSON.parse(readFileSync(cognitiveModelPath,'utf8')):null;
 const longitudinalModelPath=join(root,'public/models/longitudinal-model.json');
 const longitudinalModel=existsSync(longitudinalModelPath)?JSON.parse(readFileSync(longitudinalModelPath,'utf8')):null;
+const stageModelPath=join(root,'public/models/stage-model.json');
+const stageModel=existsSync(stageModelPath)?JSON.parse(readFileSync(stageModelPath,'utf8')):null;
 // On Vercel only /tmp is writable; it is used for temporary files, never for the database.
 const dataDir=process.env.DATA_DIR || (process.env.VERCEL?'/tmp/memoraid':join(root,'data')); mkdirSync(dataDir,{recursive:true});
 // MEMORAID_LIBSQL_FILE=1 runs the libSQL (Turso) code path against a local file, used to test it without a Turso account.
@@ -113,7 +116,7 @@ export async function handler(req,res){
   res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('Referrer-Policy','same-origin');
   res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-src https://www.openstreetmap.org; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'");
   const url=new URL(req.url,'http://localhost'); const path=url.pathname;
-  if(path==='/api/health')return response(res,200,{ok:true,model:existsSync(join(root,'public/models/mri-model.json'))?'mri-research-linear-svm':'not-configured',assessmentModel:globalThis.MemoraidCognitive.validModel(cognitiveModel)?cognitiveModel.metadata.id:'not-configured',longitudinalModel:globalThis.MemoraidLongitudinal.validModel(longitudinalModel)?longitudinalModel.metadata.id:'not-configured',storage:db.kind});
+  if(path==='/api/health')return response(res,200,{ok:true,stageModel:globalThis.MemoraidStages.validModel(stageModel)?stageModel.metadata.id:'not-configured',assessmentModel:globalThis.MemoraidCognitive.validModel(cognitiveModel)?cognitiveModel.metadata.id:'not-configured',longitudinalModel:globalThis.MemoraidLongitudinal.validModel(longitudinalModel)?longitudinalModel.metadata.id:'not-configured',storage:db.kind});
   if(path==='/vendor/libphonenumber-max.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});return res.end(readFileSync(join(root,'node_modules/libphonenumber-js/bundle/libphonenumber-max.js')));}
   if(path==='/phone-data.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});return res.end('window.memoraidPhoneCountries='+JSON.stringify(phoneCountries)+';');}
   if(!path.startsWith('/api/')){
@@ -138,7 +141,7 @@ export async function handler(req,res){
    let sendVerification;
    await db.transaction(async tx=>{
    await tx.run('INSERT INTO users(id,email,password,salt,name,role,age,phone,emergency,link_code) VALUES(?,?,?,?,?,?,?,?,?,?)',id,email,scryptSync(b.password,salt,64).toString('hex'),salt,name,role,role==='patient'?age:null,phone,emergency,role==='patient'?randomBytes(6).toString('hex').toUpperCase():null);
-   await save(id,empty(),tx);sendVerification=await queueVerification(id,email,tx);});await deliver(sendVerification,'Verification-email');return response(res,201,{verificationRequired:true,email,delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
+   await save(id,{...empty(),...(role==='patient'&&['female','male'].includes(b.gender)?{profile:{gender:b.gender}}:{})},tx);sendVerification=await queueVerification(id,email,tx);});await deliver(sendVerification,'Verification-email');return response(res,201,{verificationRequired:true,email,delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
   }
   if(path==='/api/verify-email'&&req.method==='POST'){
    throttle(req,'verification');if(typeof b.token!=='string'||!/^[a-f0-9]{64}$/.test(b.token))fail(400,'This verification link is invalid or expired. Request a new link.');
@@ -197,9 +200,47 @@ export async function handler(req,res){
   if(path==='/api/me'&&req.method==='GET')return response(res,200,{user:publicUser(u)});
   if(path==='/api/profile'&&req.method==='PATCH'){
    if(!text(b.name))fail(400,'Name is required.'); const age=Number(b.age);if(u.role==='patient'&&!validAge(b.age,age))fail(400,'Enter a valid age in whole years.');
-   const phone=contactNumber(b.phone,b.phoneCountry),emergency=contactNumber(b.emergency,b.emergencyCountry,'emergency contact number');
-   await db.run('UPDATE users SET name=?,age=?,phone=?,emergency=?,history=? WHERE id=?',text(b.name),u.role==='patient'?age:null,phone,emergency,text(b.history,2000),u.id);
+   // Fields the form no longer sends are kept as they are.
+   const phone=contactNumber(b.phone,b.phoneCountry),emergency=b.emergency===undefined?u.emergency:contactNumber(b.emergency,b.emergencyCountry,'emergency contact number');
+   const dob=optionalDate(b.dob,'date of birth');
+   await db.run('UPDATE users SET name=?,age=?,phone=?,emergency=?,history=? WHERE id=?',text(b.name),u.role==='patient'?age:null,phone,emergency,b.history===undefined?u.history:text(b.history,2000),u.id);
+   if(u.role==='patient'){const s=await record(u.id),old=s.profile||{},pick=(key,max)=>b[key]===undefined?old[key]||'':text(b[key],max);
+    s.profile={...old,gender:['female','male'].includes(b.gender)?b.gender:b.gender===undefined?old.gender||'':'',dob:b.dob===undefined?old.dob||'':dob,emergencyName:pick('emergencyName',80),emergencyRelation:pick('emergencyRelation',60),conditions:pick('conditions',400),allergies:pick('allergies',400)};
+    await save(u.id,s);}
    return response(res,200,{user:publicUser(await db.get('SELECT * FROM users WHERE id=?',u.id))});
+  }
+  if(path==='/api/change-password'&&req.method==='POST'){
+   throttle(req);if(typeof b.current!=='string'||b.current.length>128||!timingSafeEqual(scryptSync(b.current,u.salt,64),Buffer.from(u.password,'hex')))fail(400,'Your current password is not correct.');
+   if(typeof b.password!=='string'||b.password.length<8||b.password.length>128)fail(400,'Password must contain 8–128 characters.');
+   const salt=randomBytes(16).toString('hex');await db.run('UPDATE users SET password=?,salt=? WHERE id=?',scryptSync(b.password,salt,64).toString('hex'),salt,u.id);
+   await db.run('DELETE FROM sessions WHERE user_id=? AND hash<>?',u.id,sha(token));return response(res,200,{ok:true});
+  }
+  if(path==='/api/contacts'&&req.method==='PUT'){
+   const id=await patientTarget(u,b.patient),s=await record(id);
+   if(!Array.isArray(b.contacts)||b.contacts.length>5)fail(400,'Save up to 5 emergency contacts.');
+   const contacts=b.contacts.map(c=>{
+    const name=text(c?.name,80),relation=text(c?.relation,40),phone=contactNumber(c?.phone,c?.phoneCountry,'emergency contact number');
+    if(!name||!phone)fail(400,'Each emergency contact needs a name and a phone number.');
+    return {id:/^[a-z0-9-]{1,40}$/.test(c.id||'')?c.id:randomUUID(),name,relation,phone};
+   });
+   s.profile={...(s.profile||{}),contacts};await save(id,s);
+   // The first contact is the one used by call buttons elsewhere.
+   await db.run('UPDATE users SET emergency=? WHERE id=?',contacts[0]?.phone||'',id);return response(res,200,{ok:true});
+  }
+  if(path==='/api/places'&&req.method==='PUT'){
+   const id=await patientTarget(u,b.patient),s=await record(id);
+   if(!Array.isArray(b.places)||b.places.length>20)fail(400,'Save up to 20 places.');
+   s.places=b.places.map(place=>{
+    const name=text(place?.name,60),address=text(place?.address,160),lat=place?.lat,lng=place?.lng,here=Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
+    if(!name||(!address&&!here))fail(400,'Each place needs a name and either an address or a saved position.');
+    const type=['home','hospital','school','work','market','mosque','restaurant','other'].includes(place.type)?place.type:'other';
+    return {id:/^[a-z0-9-]{1,40}$/.test(place.id||'')?place.id:randomUUID(),name,type,address,...(here?{lat,lng}:{})};
+   });
+   await save(id,s);return response(res,200,{ok:true});
+  }
+  if(path==='/api/location/share'&&req.method==='PUT'){
+   patientOnly(u);const s=await record(u.id),linked=(await db.all('SELECT caregiver FROM links WHERE patient=?',u.id)).map(r=>r.caregiver);
+   s.hiddenFrom=linked.filter(id=>!(Array.isArray(b.caregivers)&&b.caregivers.includes(id)));await save(u.id,s);return response(res,200,{ok:true});
   }
   if(path==='/api/link'&&req.method==='POST'){
    throttle(req); if(u.role!=='caregiver')fail(403,'Only caregivers can link patients.');
@@ -218,13 +259,24 @@ export async function handler(req,res){
     const own=await record(u.id);if(medicineAlerts(own,u.name))await save(u.id,own);
     return response(res,200,{state:own,caregivers,patients:[]});
    }
-   const patients=await Promise.all((await db.all('SELECT u.* FROM users u JOIN links l ON l.patient=u.id WHERE l.caregiver=?',u.id)).map(async p=>{const ps=await record(p.id);if(medicineAlerts(ps,p.name))await save(p.id,ps);return {user:{id:p.id,name:p.name,age:p.age,phone:p.phone,emergency:p.emergency},state:ps};}));
+   const patients=await Promise.all((await db.all('SELECT u.* FROM users u JOIN links l ON l.patient=u.id WHERE l.caregiver=?',u.id)).map(async p=>{const ps=await record(p.id);if(medicineAlerts(ps,p.name))await save(p.id,ps);if(ps.hiddenFrom?.includes(u.id))ps.location=null;return {user:{id:p.id,name:p.name,age:p.age,phone:p.phone,emergency:p.emergency},state:ps};}));
    return response(res,200,{state:await record(u.id),patients,caregivers:[]});
   }
   if(path==='/api/settings'&&req.method==='PATCH'){
-   const s=await record(u.id);s.settings={notifications:b.notifications===true,largeText:b.largeText===true,language:b.language==='ur'?'ur':'en',voiceReminders:b.voiceReminders!==false};await save(u.id,s);return response(res,200,{ok:true});
+   const s=await record(u.id);s.settings={notifications:b.notifications===true,largeText:b.largeText===true,language:b.language==='ur'?'ur':'en',voiceReminders:b.voiceReminders!==false,voice:b.voice!==false};await save(u.id,s);return response(res,200,{ok:true});
   }
-  if(path==='/api/assessment/start'&&req.method==='POST'){patientOnly(u);const id=randomUUID();await db.run('INSERT INTO assessments VALUES(?,?,?,0)',id,u.id,Date.now());return response(res,200,{id,address:addressFor(id),test:'6cit-v1'});}
+  if(path==='/api/assessment/start'&&req.method==='POST'){
+   patientOnly(u);const s=await record(u.id),next=nextTestAt(s.tests);
+   if(next)fail(429,'Your next memory test is available on '+next.toLocaleDateString('en-GB',{timeZone:'Asia/Karachi',day:'numeric',month:'long',year:'numeric'})+'.');
+   // The first test uses animal pictures; each later test uses a different set from the one before.
+   const lastSet=s.tests.at(-1)?.pictureSet,suits=set=>lastSet?set!==lastSet:set==='animals';let id=randomUUID();while(!suits(pictureTaskFor(id).set))id=randomUUID();
+   await db.run('INSERT INTO assessments VALUES(?,?,?,0)',id,u.id,Date.now());return response(res,200,{id,address:addressFor(id),pictures:pictureTaskFor(id),test:'6cit-v1'});
+  }
+  if(path==='/api/stage-check'&&req.method==='POST'){
+   patientOnly(u);const prediction=globalThis.MemoraidStages.predict(stageModel,b);
+   const result={id:randomUUID(),at:new Date().toISOString(),type:'oasis-stage-research',model:stageModel.metadata.id,category:prediction.category,label:prediction.label,inputs:{sex:b.sex,age:b.age,mmse:b.mmse},researchOnly:true,clinicallyValidated:false,metrics:{accuracy:stageModel.metrics.accuracy,balancedAccuracy:stageModel.metrics.balanced_accuracy,participants:stageModel.metadata.participants},source:stageModel.metadata.source.dataset_listing};
+   const s=await record(u.id);s.cognitiveTests||=[];s.cognitiveTests.push(result);await save(u.id,s);return response(res,201,{result});
+  }
   if(path==='/api/cognitive-assessment'&&req.method==='POST'){
    patientOnly(u);const prediction=globalThis.MemoraidCognitive.predict(cognitiveModel,b);
    const result={id:randomUUID(),at:new Date().toISOString(),type:'documented-mmse-research',model:cognitiveModel.metadata.id,category:prediction.category,label:prediction.label,inputs:{age:b.age,education:b.education,mmse:b.mmse},researchOnly:true,clinicallyValidated:false,metrics:{accuracy:cognitiveModel.metrics.accuracy,balancedAccuracy:cognitiveModel.metrics.balanced_accuracy,testParticipants:cognitiveModel.metrics.test_participants},limits:{age:cognitiveModel.metadata.age_range,mmse:cognitiveModel.metadata.mmse_range},source:cognitiveModel.metadata.source.official_source};
@@ -238,7 +290,8 @@ export async function handler(req,res){
   if(path==='/api/assessment'&&req.method==='POST'){
    patientOnly(u);const attempt=await db.get('SELECT * FROM assessments WHERE id=? AND user_id=?',text(b.attempt),u.id);
    if(!attempt||attempt.used||Date.now()-attempt.started>2*3600000)fail(400,'Assessment expired or already submitted. Start a new test.');
-   let result;try{result=scoreAssessment(b.answers,new Date(),addressFor(attempt.id));}catch(e){fail(400,e.message);}
+   const picture=Array.isArray(b.picture)?{...pictureTaskFor(attempt.id),answer:b.picture.map(v=>text(v,8)),clockAnswer:text(b.clock,5)}:null;
+   let result;try{result=scoreAssessment(b.answers,new Date(),addressFor(attempt.id),picture);}catch(e){fail(400,e.message);}
    result={...result,id:attempt.id,at:new Date().toISOString()};const s=await record(u.id),prev=s.tests.at(-1);s.tests.push(result);
    const rank={normal:0,mild:1,significant:2},prevScreen=[...s.tests].reverse().find(t=>t.method==='6cit-v1'&&t.id!==result.id);
    if(result.category==='significant')s.alerts.push({id:randomUUID(),type:'screening',message:`${u.name}'s 6CIT screening score is ${result.errorScore}/28 (significant impairment range). Please arrange a review with a doctor.`,at:result.at,acknowledged:false});
@@ -309,7 +362,7 @@ export async function handler(req,res){
   }
   if(path==='/api/routine/done'&&req.method==='POST'){
    patientOnly(u);const s=await record(u.id),item=Routine.items(s).find(r=>r.id===b.id);if(!item)fail(404,'Reminder not found.');
-   const date=today(),cutoff=Med.addDays(date,-14);s.routine||={items:Routine.items(s),done:{}};s.routine.done||={};
+   const date=today(),cutoff=Med.addDays(date,-31);s.routine||={items:Routine.items(s),done:{}};s.routine.done||={};
    const done=s.routine.done[date]||={},wasDone=Boolean(done[item.id]);
    if(wasDone)delete done[item.id];else done[item.id]=new Date().toISOString();
    for(const d of Object.keys(s.routine.done))if(d<cutoff||!Object.keys(s.routine.done[d]).length)delete s.routine.done[d];

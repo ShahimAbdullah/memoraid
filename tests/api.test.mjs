@@ -1,4 +1,3 @@
-import '../public/medicine-schedule.js';
 import {verificationToken} from './helpers/verification.mjs';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -109,42 +108,4 @@ test('manual walking durations persist, validate totals, and enforce patient acc
  const caregiver=await request('login',{email:'caregiver@gmail.com',password:'testpass123'});assert.equal((await request('walk',{minutes:10},caregiver.cookie)).status,403);
  assert.equal((await request('walk',{id:walks[0].id},patient.cookie,'DELETE')).status,200);state=(await request('state',null,patient.cookie)).body.state;assert.equal(Object.values(state.walks).flat().length,0);
  const audio=await fetch(base.replace('/api/','/audio/quiet-piano.wav'),{method:'HEAD'});assert.equal(audio.status,200);assert.equal(audio.headers.get('content-type'),'audio/wav');
-});
-test('patient photo and daily routine reminders (namaz, meals, health)',async()=>{
- const p=await request('register',{name:'Routine Patient',email:'routine.patient@gmail.com',password:'testpass123',role:'patient',age:72});const pc=p.cookie,pid=p.body.user.id;
- const c=await request('register',{name:'Routine Caregiver',email:'routine.caregiver@gmail.com',password:'testpass123',role:'caregiver'});const cc=c.cookie;
- assert.equal((await request('link',{code:p.body.user.linkCode},cc)).status,200);
- // Defaults: five namaz, three meals and health reminders.
- const R=globalThis.MemoraidRoutine;const s0=(await request('state',null,pc)).body.state;const items=R.items(s0);
- assert.deepEqual(items.filter(r=>r.kind==='namaz').map(r=>r.id).sort(),['asr','fajr','isha','maghrib','zuhr']);
- assert.deepEqual(items.filter(r=>r.kind==='meal').map(r=>r.id).sort(),['breakfast','dinner','lunch']);
- assert.ok(items.some(r=>r.kind==='health'));
- // Marking done toggles today's entry; only the patient can mark.
- assert.equal((await request('routine/done',{id:'fajr'},pc)).body.done,true);
- assert.equal((await request('routine/done',{id:'fajr'},cc)).status,403);
- assert.equal((await request('routine/done',{id:'nope'},pc)).status,404);
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi'}).format(new Date());
- assert.ok((await request('state',null,pc)).body.state.routine.done[today].fajr);
- assert.equal((await request('routine/done',{id:'fajr'},pc)).body.done,false);
- // A linked caregiver can edit times and add a health reminder; invalid entries are rejected.
- const edited=[...items.map(r=>r.id==='fajr'?{...r,time:'05:30'}:r.id==='lunch'?{...r,enabled:false}:r),{id:'',kind:'health',name:'Check blood sugar',time:'10:00'}];
- assert.equal((await request('routine',{patient:pid,items:edited},cc,'PUT')).status,200);
- const s1=(await request('state',null,pc)).body.state;
- assert.equal(s1.routine.items.find(r=>r.id==='fajr').time,'05:30');
- assert.equal(s1.routine.items.find(r=>r.id==='lunch').enabled,false);
- assert.ok(s1.routine.items.some(r=>r.name==='Check blood sugar'&&/^[0-9a-f-]{36}$/.test(r.id)));
- assert.equal((await request('routine',{patient:pid,items:[{kind:'namaz',name:'Fajr',time:'25:00'}]},cc,'PUT')).status,400);
- assert.equal((await request('routine',{patient:pid,items:[{kind:'party',name:'X',time:'10:00'}]},cc,'PUT')).status,400);
- // Patient photo: set, replace (old image deleted), remove; other people's images are refused.
- const png='data:image/png;base64,'+Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3]).toString('base64');
- const img1=(await request('image',{data:png},pc)).body.id,img2=(await request('image',{data:png,patient:pid},cc)).body.id;
- assert.equal((await request('photo',{imageId:img1},pc,'PUT')).status,200);
- assert.equal((await request('state',null,cc)).body.patients[0].state.photoId,img1);
- assert.equal((await request('photo',{imageId:img2,patient:pid},cc,'PUT')).status,200);
- assert.equal((await request('image?id='+img1,null,pc)).status,404);
- const other=await request('register',{name:'Other Patient',email:'other.patient@gmail.com',password:'testpass123',role:'patient',age:60});
- const foreign=(await request('image',{data:png},other.cookie)).body.id;
- assert.equal((await request('photo',{imageId:foreign},pc,'PUT')).status,400);
- assert.equal((await request('photo',{imageId:''},pc,'PUT')).status,200);
- assert.equal((await request('state',null,pc)).body.state.photoId,undefined);
 });

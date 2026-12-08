@@ -40,7 +40,7 @@ export function sequenceErrors(given, expected) {
 const sequencePoints = errors => errors === 0 ? 0 : errors === 1 ? 2 : 4;
 const words = text => String(text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 
-export function scoreAssessment(answers, now = new Date(), address = ADDRESSES[0]) {
+export function scoreAssessment(answers, now = new Date(), address = ADDRESSES[0], picture = null) {
   if (!Array.isArray(answers) || answers.length !== 6) throw new Error('Complete all six questions.');
   if (answers.some(a => (typeof a !== 'string' && typeof a !== 'number') || String(a).length > 300)) throw new Error('Invalid answers.');
   const [yearAnswer, monthAnswer, timeAnswer, countAnswer, monthsAnswer, recallAnswer] = answers.map(a => String(a).trim());
@@ -74,7 +74,71 @@ export function scoreAssessment(answers, now = new Date(), address = ADDRESSES[0
   ];
   const errorScore = items.reduce((sum, item) => sum + item.points, 0);
   const category = errorScore <= 7 ? 'normal' : errorScore <= 9 ? 'mild' : 'significant';
-  return {method: '6cit-v1', errorScore, maxScore: 28, category, label: CATEGORIES[category].label, advice: CATEGORIES[category].advice,
+  const share = (ids) => { const list = items.filter(i => ids.includes(i.id)); return Math.round((1 - list.reduce((n, i) => n + i.points, 0) / list.reduce((n, i) => n + i.max, 0)) * 100); };
+  const areas = {memory: share(['recall']), orientation: share(['year', 'month', 'time']), attention: share(['count', 'months'])};
+  const extra = {percent: Math.round((28 - errorScore) / 28 * 100), areas};
+  if (picture) {
+    extra.pictureSet = picture.set;
+    extra.picturePercent = picturePercent(picture.order, picture.answer);
+    areas.memory = Math.round((areas.memory + extra.picturePercent) / 2);
+    if (picture.clockAnswer) {
+      extra.clockCorrect = picture.clockAnswer === `${picture.clock.hour}:${String(picture.clock.minute).padStart(2, '0')}`;
+      areas.attention = Math.round((areas.attention + (extra.clockCorrect ? 100 : 0)) / 2);
+    }
+  }
+  return {...extra, method: '6cit-v1', errorScore, maxScore: 28, category, label: CATEGORIES[category].label, advice: CATEGORIES[category].advice,
     summary: CATEGORIES[category].label, items, address: address.join(', '), screening: true, diagnostic: false,
     reference: 'Brooke P, Bullock R. Int J Geriatr Psychiatry 1999;14(11):936-940'};
+}
+
+// ---- Picture-order memory task (Memoraid's own practice measure; not part of the 6CIT score) ----
+export const PICTURE_SETS = {
+  animals: ['🐘', '🐎', '🐖', '🐦', '🐈', '🐕', '🐇', '🐢', '🐟', '🦆', '🐒', '🦁'],
+  objects: ['🔑', '☂️', '✂️', '⏳', '🪣', '🚪', '🪑', '💡', '🥄', '🔔', '📕', '⌚'],
+  food: ['🍎', '🍌', '🍇', '🥕', '🍞', '🥚', '🍉', '🍋', '🌽', '🍓', '🥭', '🍅'],
+  nature: ['🌙', '⭐', '🌳', '🌸', '🍁', '☀️', '🌈', '❄️', '🌵', '🍄', '🔥', '💧']
+};
+export const PICTURE_COUNT = 5;
+
+// Everything is derived from the attempt id, so the server can score without storing it.
+function seeded(attemptId) {
+  let state = 2166136261;
+  for (const c of String(attemptId)) state = Math.imul(state ^ c.charCodeAt(0), 16777619) >>> 0;
+  return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+}
+const shuffle = (list, random) => list.map(v => [random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+
+export function pictureTaskFor(attemptId) {
+  const random = seeded(attemptId), names = Object.keys(PICTURE_SETS), set = names[Math.floor(random() * names.length)];
+  const order = shuffle(PICTURE_SETS[set], random).slice(0, PICTURE_COUNT);
+  return {set, order, options: shuffle(PICTURE_SETS[set], random), clock: clockFor(random)};
+}
+
+// A clock face to read, with four choices.
+function clockFor(random) {
+  const time = (h, m) => `${h}:${String(m).padStart(2, '0')}`;
+  const hour = 1 + Math.floor(random() * 12), minute = [0, 15, 30, 45][Math.floor(random() * 4)];
+  const others = shuffle([time(hour % 12 + 1, minute), time((hour + 2) % 12 + 1, minute), time(hour, (minute + 30) % 60), time((hour + 5) % 12 + 1, (minute + 15) % 60)], random);
+  const answer = time(hour, minute);
+  return {hour, minute, options: shuffle([answer, ...[...new Set(others)].filter(o => o !== answer).slice(0, 3)], random)};
+}
+
+// Two points for a picture in the right place, one for a right picture in the wrong place.
+export function picturePercent(order, answer) {
+  const given = Array.isArray(answer) ? answer.slice(0, order.length) : [], seen = new Set();
+  const points = given.reduce((sum, picture, i) => {
+    if (seen.has(picture) || !order.includes(picture)) return sum;
+    seen.add(picture);
+    return sum + (order[i] === picture ? 2 : 1);
+  }, 0);
+  return Math.round(points / (order.length * 2) * 100);
+}
+
+export const RETEST_DAYS = 15;
+// The date a new screening test is allowed, or null when it can be taken now.
+export function nextTestAt(tests, now = new Date()) {
+  const last = (tests || []).filter(t => t.method === '6cit-v1').at(-1);
+  if (!last) return null;
+  const next = new Date(new Date(last.at).getTime() + RETEST_DAYS * 86400000);
+  return next > now ? next : null;
 }

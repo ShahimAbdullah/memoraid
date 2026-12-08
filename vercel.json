@@ -7,7 +7,7 @@
   "functions": {
     "api/index.mjs": {
       "maxDuration": 30,
-      "includeFiles": "{public/models/**,public/cognitive-inference.js,public/longitudinal-inference.js,public/medicine-schedule.js,node_modules/libphonenumber-js/bundle/libphonenumber-max.js}"
+      "includeFiles": "{public/models/**,public/cognitive-inference.js,public/longitudinal-inference.js,public/stage-inference.js,public/medicine-schedule.js,node_modules/libphonenumber-js/bundle/libphonenumber-max.js}"
     }
   },
   "rewrites": [

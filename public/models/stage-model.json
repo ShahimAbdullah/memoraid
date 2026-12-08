@@ -1,0 +1,102 @@
+{
+  "format": "memoraid-stage-logistic-v1",
+  "classes": [
+    "none",
+    "very_mild",
+    "mild_moderate"
+  ],
+  "labels": [
+    "No dementia",
+    "Very mild dementia (early stage)",
+    "Mild or moderate dementia"
+  ],
+  "features": [
+    "Sex",
+    "Age",
+    "MMSE"
+  ],
+  "weights": [
+    [
+      -0.6844733501375823,
+      0.011545295494415301,
+      0.6563806904109301
+    ],
+    [
+      0.4772540828626198,
+      -0.011175685083370487,
+      -0.17364233354648181
+    ],
+    [
+      0.2072192672749622,
+      -0.0003696104110446945,
+      -0.48273835686444816
+    ]
+  ],
+  "bias": [
+    -18.650871682906036,
+    5.978006359811631,
+    12.672865323094394
+  ],
+  "ranges": {
+    "Age": [
+      60.0,
+      98.0
+    ],
+    "MMSE": [
+      4.0,
+      30.0
+    ]
+  },
+  "metrics": {
+    "accuracy": 0.6854130052724078,
+    "balanced_accuracy": 0.6662191063438677,
+    "recall_by_stage": {
+      "none": 0.8256578947368421,
+      "very_mild": 0.45077720207253885,
+      "mild_moderate": 0.7222222222222222
+    },
+    "confusion_matrix": [
+      [
+        251,
+        53,
+        0
+      ],
+      [
+        60,
+        87,
+        46
+      ],
+      [
+        5,
+        15,
+        52
+      ]
+    ],
+    "method": "five-fold cross-validation grouped by participant"
+  },
+  "metadata": {
+    "id": "oasis-stage-logistic-v1",
+    "created_at": "2026-12-08T18:34:11.683788+00:00",
+    "source": {
+      "dataset_listing": "https://www.kaggle.com/datasets/jboysen/mri-and-alzheimers",
+      "official_source": "https://sites.wustl.edu/oasisbrains/",
+      "sha256": {
+        "oasis_longitudinal.csv": "00c4bccbe1c6e378b87c4c89f38a0f2d3f662f7b7f710fe2fa8ed1a3b62841a6",
+        "oasis_cross-sectional.csv": "334ebad1426b2f579e09d9865f8877277438445560e14c5871940ae2eed2c164"
+      }
+    },
+    "visits": 569,
+    "participants": 348,
+    "stage_counts": {
+      "none": 304,
+      "very_mild": 193,
+      "mild_moderate": 72
+    },
+    "clinically_validated": false,
+    "limitations": [
+      "Research cohort of older adults from one centre; no clinical validation.",
+      "Needs a professionally documented MMSE total.",
+      "Moderate dementia is merged with mild; severe dementia is not represented."
+    ]
+  }
+}

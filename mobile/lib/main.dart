@@ -7,7 +7,6 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import 'package:flutter/services.dart';
 
 const appUrl = String.fromEnvironment(
@@ -216,6 +215,18 @@ class _CareAppState extends State<CareApp> {
         onMessageReceived: (message) => saveDownload(message.message),
       )
       ..addJavaScriptChannel(
+        'MemoraidListen',
+        onMessageReceived: (_) => listen(),
+      )
+      ..addJavaScriptChannel(
+        'MemoraidSos',
+        onMessageReceived: (message) => sendSos(message.message),
+      )
+      ..addJavaScriptChannel(
+        'MemoraidSteps',
+        onMessageReceived: (message) => readSteps(message.message == 'ask'),
+      )
+      ..addJavaScriptChannel(
         'MemoraidReminders',
         onMessageReceived: (message) => handleReminders(message.message),
       )
@@ -285,6 +296,59 @@ class _CareAppState extends State<CareApp> {
           SnackBar(content: Text(error.message ?? 'Read aloud is unavailable.')),
         );
     } catch (_) {}
+  }
+
+  static const care = MethodChannel('pk.memoraid/care');
+
+  Future<void> callPage(String function, Object? value) => controller.runJavaScript(
+    'window.$function && window.$function(${jsonEncode(value)});',
+  );
+
+  /// Speech to text, for people who prefer to say an answer.
+  Future<void> listen() async {
+    try {
+      final heard = await care.invokeMethod<String>('listen');
+      if (heard != null && heard.isNotEmpty) await callPage('__memoraidHeard', heard);
+    } on PlatformException catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message ?? 'Speaking is not available.')),
+        );
+    }
+  }
+
+  /// Sends the SOS text with the location to the emergency contact.
+  Future<void> sendSos(String message) async {
+    var sent = false;
+    try {
+      final data = jsonDecode(message) as Map<String, dynamic>;
+      if (await Permission.sms.request().isGranted) {
+        sent = await care.invokeMethod<bool>('sms', {
+              'number': '${data['number']}',
+              'message': '${data['message']}',
+            }) ??
+            false;
+      }
+    } catch (_) {}
+    await callPage('__memoraidSmsResult', sent);
+  }
+
+  /// Today's steps from the phone's step sensor.
+  Future<void> readSteps(bool ask) async {
+    Map<String, Object?> result;
+    try {
+      var status = await Permission.activityRecognition.status;
+      if (!status.isGranted && ask) status = await Permission.activityRecognition.request();
+      if (!status.isGranted) {
+        result = {'error': 'Allow “Physical activity” to count steps.'};
+      } else {
+        final steps = await care.invokeMethod<int>('steps');
+        result = steps == null ? {'error': 'This phone has no step sensor.'} : {'steps': steps};
+      }
+    } catch (_) {
+      result = {'error': 'Steps could not be read.'};
+    }
+    await callPage('__memoraidSteps', result);
   }
 
   static const reminders = MethodChannel('pk.memoraid/reminders');
@@ -387,52 +451,47 @@ class _CareAppState extends State<CareApp> {
   Future<void> exportReport(String message) async {
     try {
       final data = jsonDecode(message) as Map<String, dynamic>;
-      final tests = (data['tests'] as List<dynamic>)
-          .cast<Map<String, dynamic>>();
+      // The built-in PDF font covers Latin letters only.
+      String clean(Object? v) => '$v'.replaceAll(RegExp(r'[^\x20-\x7E]'), ' ');
+      List<List<String>> rows(Object? v) => (v as List<dynamic>)
+          .map((row) => (row as List<dynamic>).map(clean).toList())
+          .toList();
+      final tests = rows(data['tests']);
       final doc = pw.Document();
       doc.addPage(
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           build: (_) => [
             pw.Text(
-              'MEMORAID - Cognitive Screening Report',
-              style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+              'MEMORAID - Progress Report',
+              style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
             ),
-            pw.SizedBox(height: 12),
-            pw.Text('Patient: ${data['name']}'),
-            pw.Text('Generated: ${data['generated']}'),
-            pw.SizedBox(height: 18),
-            pw.Text(
-              '6CIT screening scores (0-28, lower is better): 0-7 normal, 8-9 mild, 10-28 significant impairment. A screening test, not a diagnosis.',
-            ),
-            pw.SizedBox(height: 18),
-            pw.TableHelper.fromTextArray(
-              headers: ['Date', 'Test', 'Result', 'Category'],
-              data: tests
-                  .map(
-                    (t) => t['method'] == '6cit-v1'
-                        ? [
-                            '${t['at']}',
-                            '6CIT screening',
-                            '${t['errorScore']}/28',
-                            '${t['label']}',
-                          ]
-                        : [
-                            '${t['at']}',
-                            'Older memory exercise',
-                            '${t['score']}/100',
-                            'Not a screening category',
-                          ],
-                  )
-                  .toList(),
-            ),
+            pw.SizedBox(height: 10),
+            pw.Text('Patient: ${clean(data['name'])}'),
+            pw.Text('Generated: ${clean(data['generated'])}'),
+            pw.SizedBox(height: 16),
+            pw.Text('${clean(data['period'])} summary'),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(headers: ['Item', 'Total'], data: rows(data['summary'])),
+            pw.SizedBox(height: 16),
+            if (tests.isEmpty)
+              pw.Text('No memory test yet.')
+            else
+              pw.TableHelper.fromTextArray(headers: ['Date', 'Score', 'Level'], data: tests),
+            pw.SizedBox(height: 16),
+            pw.Text('A screening test, not a diagnosis. Only a doctor can diagnose dementia.'),
           ],
         ),
       );
-      await Printing.layoutPdf(
-        onLayout: (_) async => doc.save(),
-        name: 'Memoraid-Exercise-Report.pdf',
-      );
+      final saved = await files.invokeMethod<bool>('saveFile', {
+        'name': 'Memoraid-Report.pdf',
+        'mime': 'application/pdf',
+        'data': base64Encode(await doc.save()),
+      });
+      if (mounted && saved == true)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('PDF report saved.')),
+        );
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -443,21 +502,24 @@ class _CareAppState extends State<CareApp> {
     }
   }
 
+  Future<void> handleBack() async {
+    try {
+      final handled = await controller.runJavaScriptReturningResult(
+        'window.__memoraidBack ? window.__memoraidBack() : false',
+      );
+      if ('$handled' == 'true') return;
+    } catch (_) {}
+    await SystemNavigator.pop();
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Memoraid · 1.1.0'),
-      toolbarHeight: 44,
-      actions: [
-        IconButton(
-          tooltip: 'Change connection',
-          icon: const Icon(Icons.settings_outlined),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const ConnectionSetup()),
-          ),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) handleBack();
+    },
+    child: Scaffold(
+      backgroundColor: const Color(0xffeef1f0),
     body: SafeArea(
       child: Stack(
         children: [
@@ -488,6 +550,12 @@ class _CareAppState extends State<CareApp> {
                         },
                         child: const Text('Try again'),
                       ),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const ConnectionSetup()),
+                        ),
+                        child: const Text('Change connection'),
+                      ),
                     ],
                   ),
                 ),
@@ -495,6 +563,7 @@ class _CareAppState extends State<CareApp> {
             ),
         ],
       ),
+    ),
     ),
   );
 }
