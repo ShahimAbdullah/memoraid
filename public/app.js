@@ -594,7 +594,7 @@ function settingsScreen(){
  ${group('About',row('App version',APP_VERSION,''))}
  ${button('Log out','logout','danger full')}</div>`;
 }
-const FAQ=[['How do I call for help?','Shake your phone, then hold the red SOS button. You can also open SOS from the ☰ menu.'],['When can I take the test again?','15 days after your last test.'],['Is the test a diagnosis?','No. It is a screening test. Only a doctor can diagnose dementia.'],['Reminders do not sound','Turn on “Remind me when the app is closed” on the Reminders page and allow notifications.']];
+const FAQ=[['How do I call for help?','Shake your phone, then hold the red SOS button. You can also open SOS from the ☰ menu. In the Android app your emergency contacts get a text, and WhatsApp opens with the message ready: press send. SMS charges may apply.'],['When can I take the test again?','15 days after your last test.'],['Is the test a diagnosis?','No. It is a screening test. Only a doctor can diagnose dementia.'],['Reminders do not sound','Turn on “Remind me when the app is closed” on the Reminders page and allow notifications.']];
 function downloadData(){
  const data={profile:{name:user.name,email:user.email,age:user.age,phone:user.phone,emergency:user.emergency,history:user.history,...(state.profile||{})},records:state,downloadedAt:new Date().toISOString()};
  saveFile('Memoraid-my-data.json',new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));toast('Your data is being saved.');
@@ -650,12 +650,24 @@ async function sendSOS(){
  const message=`${user.name} needs help (Memoraid SOS).${link?' Location: '+link:' Location unavailable.'}`,numbers=emergencyContacts().map(c=>c.phone.replace(/[^+\d]/g,'')).filter(Boolean),number=numbers[0]||'';
  if(status)status.textContent=`${r.recipients?`Alert sent to ${r.recipients} caregiver account(s).`:'No caregiver account is linked.'}${here?'':' Your current location could not be read.'}`;
  if(number){
-  if(window.MemoraidSos)for(const n of numbers)window.MemoraidSos.postMessage(JSON.stringify({number:n,message}));
-  const follow=$('#sos-follow');if(follow)follow.innerHTML=`<a class="btn full" href="sms:${esc(numbers.join(','))}?body=${encodeURIComponent(message)}">✉ Send location by SMS</a>`;
+  const contacts=emergencyContacts(),text=encodeURIComponent(message),whatsApp=n=>`https://wa.me/${n.replace(/\D/g,'')}?text=${text}`;
+  const follow=$('#sos-follow');if(follow)follow.innerHTML=`<p><b>Also send on WhatsApp</b> (press send in WhatsApp)</p>${contacts.map(c=>`<p><a class="btn full whatsapp" href="${whatsApp(c.phone)}" target="_blank" rel="noopener">WhatsApp ${esc(c.name)}</a></p>`).join('')}<p><a class="btn outline full" href="sms:${esc(numbers.join(','))}?body=${text}">✉ Send location by SMS</a></p>`;
+  // The Android app texts each contact in turn, then opens WhatsApp for the first one.
+  if(window.MemoraidSos){sosTexts={waiting:[...numbers],message,sent:0,failed:0,whatsApp:whatsApp(numbers[0])};sendNextSms();}
  }
  toast('SOS sent.');
 }
-window.__memoraidSmsResult=ok=>{const status=$('#sos-status');if(status)status.textContent+=ok?' SMS with your location sent to your emergency contact.':' The SMS could not be sent automatically. Use the button below.';};
+let sosTexts=null;
+// One at a time, so the phone's SMS permission question is only asked once.
+function sendNextSms(){window.MemoraidSos.postMessage(JSON.stringify({number:sosTexts.waiting.shift(),message:sosTexts.message}));}
+window.__memoraidSmsResult=ok=>{
+ if(!sosTexts)return;
+ if(ok)sosTexts.sent++;else sosTexts.failed++;
+ if(sosTexts.waiting.length){sendNextSms();return;}
+ const {sent,failed,whatsApp}=sosTexts;sosTexts=null;
+ const status=$('#sos-status');if(status)status.textContent+=`${sent?` SMS with your location sent to ${sent} contact${sent===1?'':'s'}.`:''}${failed?' Some SMS could not be sent. Use the buttons below.':''}`;
+ window.location.href=whatsApp;
+};
 // Shaking the phone opens SOS.
 let shakeHits=[],lastShakeOpen=0,lastAcceleration=null;
 window.addEventListener('devicemotion',e=>{

@@ -57,8 +57,8 @@ The MMSE is also a licensed, paid test, so it is not built into the app.
 ## Other features
 - **Reminders:** five namaz, meals, health and your own reminders; medicine schedule. The Android app can
   speak them when it is closed.
-- **SOS:** shake the phone, hold the red button. Location goes to linked caregivers and by SMS to the
-  emergency contacts (Android app).
+- **SOS:** shake the phone, hold the red button. Location goes to linked caregivers. The Android app also texts
+  the emergency contacts and opens WhatsApp with the message ready to send.
 - **Location:** live location, saved places with navigation, send to family, choose which caregivers see it.
 - **Activities:** memory games with levels and limited tries, stories read aloud, daily walk with step count
   on phones that have a step sensor.

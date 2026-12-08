@@ -205,3 +205,4 @@ button.photo-picker{border:0;background:none;padding:0;cursor:pointer;border-rad
  .avatar.large{width:56px;height:56px}
 }
 @media(max-width:480px){.workspace .heading h1{font-size:21px}}
+.btn.whatsapp{background:#1faa53;border-color:#1faa53;color:white}

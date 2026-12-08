@@ -200,3 +200,14 @@ test('new games: piano melody, letters, music cards and counting can be complete
  assert.ok(melody.length>=3&&melody.length<=4,'heard a 3-4 note melody: '+melody);
  for(const k of melody)click(w,`[data-piano="${k}"]`);assert.match(d.body.textContent,/played the whole melody/);
 });
+
+test('SOS texts every emergency contact in turn and offers WhatsApp with the same message',async()=>{
+ const w=await app(),d=w.document;
+ fill(w,'#login-form [name="email"]','ui.patient@gmail.com');fill(w,'#login-form [name="password"]','securepass123');submit(w,'#login-form');await until(()=>d.querySelector('.shell'),'patient login');
+ const texts=[];let busy=false;w.MemoraidSos={postMessage(m){assert.equal(busy,false,'one SMS at a time');busy=true;texts.push(JSON.parse(m));setTimeout(()=>{busy=false;w.__memoraidSmsResult(true);},30);}};
+ click(w,'[data-action="menu"]');click(w,'#modal [data-action="sos"]');
+ d.querySelector('#sos-hold').dispatchEvent(new w.Event('pointerdown',{bubbles:true,cancelable:true}));
+ await until(()=>d.querySelector('#sos-status')?.textContent.includes('sent to 2 contacts'),'both texts sent');
+ assert.deepEqual(texts.map(t=>t.number).sort(),['+923012345678','+923211116336']);assert.match(texts[0].message,/needs help/);
+ const links=[...d.querySelectorAll('#sos-follow a.whatsapp')];assert.equal(links.length,2);for(const link of links){assert.match(link.href,/^https:\/\/wa\.me\/92\d+\?text=/);assert.match(decodeURIComponent(link.href),/needs help/);}
+});
