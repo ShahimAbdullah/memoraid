@@ -61,6 +61,9 @@ const sha=s=>createHash('sha256').update(s).digest('hex');
 const sessions=async uid=>{const token=randomBytes(32).toString('hex'); await db.run('DELETE FROM sessions WHERE expires<?',Date.now()); await db.run('INSERT INTO sessions VALUES(?,?,?)',sha(token),uid,Date.now()+7*86400000); return token;};
 const cookie=(token,req)=>`memoraid_session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=604800${process.env.NODE_ENV==='production'||(resetOrigin.startsWith('https://')&&req.headers.origin===resetOrigin)?'; Secure':''}`;
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
+// Lets the phone that signed up continue by itself once the email link is opened on any device.
+// The key comes from the password hash, so only someone who knew the password was ever given it.
+const waitKey=u=>`${u.id}.${sha('wait|'+u.id+'|'+u.password)}`;
 const text=(v,max=120)=>String(v??'').trim().slice(0,max);
 const validEmail=email=>{
  if(email.length>254)return false;const parts=email.split('@');if(parts.length!==2)return false;const [local,domain]=parts,labels=domain.split('.');
@@ -168,7 +171,7 @@ export async function handler(req,res){
    const profile={...(['female','male'].includes(b.gender)?{gender:b.gender}:{}),...(care?{contacts:[{id:'caregiver',name:care.name,relation:'Caregiver',phone:care.phone}]}:{})};
    await save(id,{...empty(),...(role==='patient'&&Object.keys(profile).length?{profile}:{})},tx);sendVerification=await queueVerification(id,email,tx);});
    await deliver(sendVerification,'Verification-email');if(sendCareVerification)await deliver(sendCareVerification,'Verification-email');
-   return response(res,201,{verificationRequired:true,email,caregiver:care&&{email:care.email,isNew:care.isNew},delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
+   return response(res,201,{verificationRequired:true,email,waitKey:waitKey(await db.get('SELECT * FROM users WHERE id=?',id)),caregiver:care&&{email:care.email,isNew:care.isNew},delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
   }
   if(path==='/api/verify-email'&&req.method==='POST'){
    throttle(req,'verification');if(typeof b.token!=='string'||!/^[a-f0-9]{64}$/.test(b.token))fail(400,'This verification link is invalid or expired. Request a new link.');
@@ -176,6 +179,14 @@ export async function handler(req,res){
    if(!verification)fail(400,'This verification link is invalid or expired. Request a new link.');
    await db.run('UPDATE email_verifications SET verified_at=?,hash=NULL,expires=NULL WHERE user_id=?',Date.now(),verification.user_id);
    return response(res,200,{user:publicUser(await db.get('SELECT * FROM users WHERE id=?',verification.user_id))},{'Set-Cookie':cookie(await sessions(verification.user_id),req)});
+  }
+  if(path==='/api/verification-wait'&&req.method==='POST'){
+   const [id,proof]=String(b.key??'').split('.'),account=id&&proof&&await db.get('SELECT * FROM users WHERE id=?',text(id,64));
+   if(!account||waitKey(account)!==`${id}.${proof}`)fail(400,'Please log in.');
+   const v=await db.get('SELECT verified_at FROM email_verifications WHERE user_id=?',account.id);
+   if(v&&v.verified_at===null)return response(res,200,{verified:false});
+   if(!v||Date.now()-v.verified_at>3600000)fail(400,'Please log in.');
+   return response(res,200,{verified:true,user:publicUser(account)},{'Set-Cookie':cookie(await sessions(account.id),req)});
   }
   if(path==='/api/resend-verification'&&req.method==='POST'){
    throttle(req);const email=String(b.email??'').trim().toLowerCase();if(!validEmail(email))fail(400,'Enter the correct email.');
@@ -189,7 +200,7 @@ export async function handler(req,res){
    const u=await db.get('SELECT * FROM users WHERE email=?',email);
    const candidate=scryptSync(b.password,u?.salt||'unknown',64);
    if(!u||!timingSafeEqual(candidate,Buffer.from(u.password,'hex')))fail(401,'Email or password is incorrect.');
-   if(await verificationRequired(u.id))return response(res,403,{error:'Verify your email before logging in.',verificationRequired:true,delivery:mailer?'email':'local'});
+   if(await verificationRequired(u.id))return response(res,403,{error:'Verify your email before logging in.',verificationRequired:true,waitKey:waitKey(u),delivery:mailer?'email':'local'});
    return response(res,200,{user:publicUser(u)},{'Set-Cookie':cookie(await sessions(u.id),req)});
   }
   if(path==='/api/forgot-password'&&req.method==='POST'){

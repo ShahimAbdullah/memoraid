@@ -234,3 +234,12 @@ test('sign-up needs matching strong passwords and creates the caregiver account 
  await (await w.fetch('/api/sos',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
  await until(()=>cd.querySelector('#sos-urgent')?.textContent.includes('Linked Patient needs help'),'urgent SOS on caregiver screen');
 });
+
+test('the phone that signed up continues by itself when the email link is opened somewhere else',async()=>{
+ const w=await app(),d=w.document,email='ui.waiting@gmail.com';click(w,'[data-action="roles"]');click(w,'[data-role="caregiver"]');click(w,'[data-action="register"]');
+ for(const [name,value] of Object.entries({name:'Waiting Caregiver',email,password:'Testpass_123'}))fill(w,`[name="${name}"]`,value);submit(w,'#register-form');
+ await until(()=>d.querySelector('[data-action="continue-after-verify"]'),'waiting screen');assert.equal((await w.fetch('/api/me')).status,401,'not signed in before confirming');
+ const forged=await w.fetch('/api/verification-wait',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'abc.def'})});assert.equal(forged.status,400);
+ await activateAccount(email);
+ await until(()=>d.body.textContent.includes('Caregiver Dashboard'),'signed in without touching this phone');
+});
