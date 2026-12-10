@@ -68,11 +68,16 @@ const validEmail=email=>{
 };
 const validAge=(value,age)=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isSafeInteger(age)&&age>=0;
 const phoneCountries=getCountries().map(country=>{const sample=getExampleNumber(country,phoneExamples);return {country,dial:getCountryCallingCode(country),example:sample?.formatNational()||'',international:sample?.formatInternational()||''};});
+const PASSWORD_RULE='Password needs at least 8 characters with a capital letter, a small letter and a symbol (such as @ or _).';
+function strongPassword(p,who=''){if(typeof p!=='string'||p.length<8||p.length>128||!/[a-z]/.test(p)||!/[A-Z]/.test(p)||!/[^A-Za-z0-9]/.test(p))fail(400,who+PASSWORD_RULE);}
 function contactNumber(value,country='PK',label='phone number'){
  const raw=String(value??'').trim();if(!raw)return '';
  const sample=phoneCountries.find(item=>item.country===country),message=`Enter a valid ${label} for the selected country.${sample?.international?' Example: '+sample.international+'.':''}`;
  if(!isSupportedCountry(country)||raw.length>80||!/^\+?[0-9\s().-]+$/.test(raw))fail(400,message);
- const number=parsePhoneNumberFromString(raw,{defaultCountry:country,extract:false});if(!number?.isValid()||number.ext)fail(400,message);return number.number;
+ const number=parsePhoneNumberFromString(raw,{defaultCountry:country,extract:false});if(!number?.isValid()||number.ext)fail(400,message);
+ // Personal numbers in Pakistan must be mobiles (03…), because SOS sends them a text.
+ if(number.country==='PK'&&label!=='doctor phone number'&&!number.number.startsWith('+923'))fail(400,`Enter a Pakistani mobile ${label} starting with 03. Example: +92 301 2345678.`);
+ return number.number;
 }
 const Med=globalThis.MemoraidMedicine,Routine=globalThis.MemoraidRoutine;
 const optionalDate=(v,label)=>{const d=text(v,10);if(d&&!Med.isDate(d))fail(400,'Enter a valid '+label+'.');return d;};
@@ -133,15 +138,37 @@ export async function handler(req,res){
    throttle(req); const email=String(b.email??'').trim().toLowerCase(),name=text(b.name),role=b.role;
    if(!validEmail(email))fail(400,'Enter the correct email.');
    if(!name||!['patient','caregiver'].includes(role))fail(400,'Enter a name and role.');
-   if(typeof b.password!=='string'||b.password.length<8||b.password.length>128)fail(400,'Password must contain 8–128 characters.');
+   strongPassword(b.password);
    const age=Number(b.age);if(role==='patient'&&!validAge(b.age,age))fail(400,'Enter a valid age in whole years.');
    const phone=contactNumber(b.phone,b.phoneCountry),emergency=contactNumber(b.emergency,b.emergencyCountry,'emergency contact number');
    if(await db.get('SELECT id FROM users WHERE email=?',email))fail(409,'This email is already registered.');
+   // A patient can set up their caregiver in the same step, so the two accounts start linked.
+   let care=null;
+   if(role==='patient'&&b.caregiver){
+    const c=b.caregiver,careEmail=String(c.email??'').trim().toLowerCase(),careName=text(c.name),carePhone=contactNumber(c.phone,c.phoneCountry,'caregiver phone number');
+    if(!careName)fail(400,'Enter your caregiver’s name.');
+    if(!validEmail(careEmail))fail(400,'Enter your caregiver’s correct email.');
+    if(careEmail===email)fail(400,'Your caregiver needs their own email address, different from yours.');
+    if(!carePhone)fail(400,'Enter your caregiver’s phone number.');
+    const existing=await db.get('SELECT id,role FROM users WHERE email=?',careEmail);
+    if(existing&&existing.role!=='caregiver')fail(409,'That caregiver email already belongs to a patient account.');
+    if(!existing)strongPassword(c.password,'Caregiver password: ');
+    care={id:existing?.id||randomUUID(),isNew:!existing,email:careEmail,name:careName,phone:carePhone,password:c.password};
+   }
    const salt=randomBytes(16).toString('hex'),id=randomUUID();
-   let sendVerification;
+   let sendVerification,sendCareVerification;
    await db.transaction(async tx=>{
-   await tx.run('INSERT INTO users(id,email,password,salt,name,role,age,phone,emergency,link_code) VALUES(?,?,?,?,?,?,?,?,?,?)',id,email,scryptSync(b.password,salt,64).toString('hex'),salt,name,role,role==='patient'?age:null,phone,emergency,role==='patient'?randomBytes(6).toString('hex').toUpperCase():null);
-   await save(id,{...empty(),...(role==='patient'&&['female','male'].includes(b.gender)?{profile:{gender:b.gender}}:{})},tx);sendVerification=await queueVerification(id,email,tx);});await deliver(sendVerification,'Verification-email');return response(res,201,{verificationRequired:true,email,delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
+   await tx.run('INSERT INTO users(id,email,password,salt,name,role,age,phone,emergency,link_code) VALUES(?,?,?,?,?,?,?,?,?,?)',id,email,scryptSync(b.password,salt,64).toString('hex'),salt,name,role,role==='patient'?age:null,phone,emergency||care?.phone||'',role==='patient'?randomBytes(6).toString('hex').toUpperCase():null);
+   if(care){
+    if(care.isNew){const careSalt=randomBytes(16).toString('hex');
+     await tx.run('INSERT INTO users(id,email,password,salt,name,role,age,phone,emergency,link_code) VALUES(?,?,?,?,?,?,?,?,?,?)',care.id,care.email,scryptSync(care.password,careSalt,64).toString('hex'),careSalt,care.name,'caregiver',null,care.phone,'',null);
+     await save(care.id,empty(),tx);sendCareVerification=await queueVerification(care.id,care.email,tx);}
+    await tx.run('INSERT OR IGNORE INTO links VALUES(?,?)',care.id,id);
+   }
+   const profile={...(['female','male'].includes(b.gender)?{gender:b.gender}:{}),...(care?{contacts:[{id:'caregiver',name:care.name,relation:'Caregiver',phone:care.phone}]}:{})};
+   await save(id,{...empty(),...(role==='patient'&&Object.keys(profile).length?{profile}:{})},tx);sendVerification=await queueVerification(id,email,tx);});
+   await deliver(sendVerification,'Verification-email');if(sendCareVerification)await deliver(sendCareVerification,'Verification-email');
+   return response(res,201,{verificationRequired:true,email,caregiver:care&&{email:care.email,isNew:care.isNew},delivery:mailer?'email':'local',message:'Confirm your email address to finish registration.'});
   }
   if(path==='/api/verify-email'&&req.method==='POST'){
    throttle(req,'verification');if(typeof b.token!=='string'||!/^[a-f0-9]{64}$/.test(b.token))fail(400,'This verification link is invalid or expired. Request a new link.');
@@ -181,7 +208,7 @@ export async function handler(req,res){
   if(path==='/api/reset-password'&&req.method==='POST'){
    throttle(req);
    if(typeof b.token!=='string'||!/^[a-f0-9]{64}$/.test(b.token))fail(400,'This reset link is invalid or expired. Request a new link.');
-   if(typeof b.password!=='string'||b.password.length<8||b.password.length>128)fail(400,'Password must contain 8–128 characters.');
+   strongPassword(b.password);
    const reset=await db.get('SELECT * FROM password_resets WHERE hash=? AND expires>?',sha(b.token),Date.now());
    if(!reset)fail(400,'This reset link is invalid or expired. Request a new link.');
    const salt=randomBytes(16).toString('hex'),password=scryptSync(b.password,salt,64).toString('hex');
@@ -211,7 +238,7 @@ export async function handler(req,res){
   }
   if(path==='/api/change-password'&&req.method==='POST'){
    throttle(req);if(typeof b.current!=='string'||b.current.length>128||!timingSafeEqual(scryptSync(b.current,u.salt,64),Buffer.from(u.password,'hex')))fail(400,'Your current password is not correct.');
-   if(typeof b.password!=='string'||b.password.length<8||b.password.length>128)fail(400,'Password must contain 8–128 characters.');
+   strongPassword(b.password);
    const salt=randomBytes(16).toString('hex');await db.run('UPDATE users SET password=?,salt=? WHERE id=?',scryptSync(b.password,salt,64).toString('hex'),salt,u.id);
    await db.run('DELETE FROM sessions WHERE user_id=? AND hash<>?',u.id,sha(token));return response(res,200,{ok:true});
   }
@@ -259,7 +286,7 @@ export async function handler(req,res){
     const own=await record(u.id);if(medicineAlerts(own,u.name))await save(u.id,own);
     return response(res,200,{state:own,caregivers,patients:[]});
    }
-   const patients=await Promise.all((await db.all('SELECT u.* FROM users u JOIN links l ON l.patient=u.id WHERE l.caregiver=?',u.id)).map(async p=>{const ps=await record(p.id);if(medicineAlerts(ps,p.name))await save(p.id,ps);if(ps.hiddenFrom?.includes(u.id))ps.location=null;return {user:{id:p.id,name:p.name,age:p.age,phone:p.phone,emergency:p.emergency},state:ps};}));
+   const patients=await Promise.all((await db.all('SELECT u.* FROM users u JOIN links l ON l.patient=u.id WHERE l.caregiver=?',u.id)).map(async p=>{const ps=await record(p.id);if(medicineAlerts(ps,p.name))await save(p.id,ps);if(ps.hiddenFrom?.includes(u.id))ps.location=null;delete ps.notes;return {user:{id:p.id,name:p.name,age:p.age,phone:p.phone,emergency:p.emergency},state:ps};}));
    return response(res,200,{state:await record(u.id),patients,caregivers:[]});
   }
   if(path==='/api/settings'&&req.method==='PATCH'){
@@ -294,7 +321,7 @@ export async function handler(req,res){
    let result;try{result=scoreAssessment(b.answers,new Date(),addressFor(attempt.id),picture);}catch(e){fail(400,e.message);}
    result={...result,id:attempt.id,at:new Date().toISOString()};const s=await record(u.id),prev=s.tests.at(-1);s.tests.push(result);
    const rank={normal:0,mild:1,significant:2},prevScreen=[...s.tests].reverse().find(t=>t.method==='6cit-v1'&&t.id!==result.id);
-   if(result.category==='significant')s.alerts.push({id:randomUUID(),type:'screening',message:`${u.name}'s 6CIT screening score is ${result.errorScore}/28 (significant impairment range). Please arrange a review with a doctor.`,at:result.at,acknowledged:false});
+   if(result.category==='significant')s.alerts.push({id:randomUUID(),type:'screening',message:`${u.name}'s memory test score is ${28-result.errorScore} out of 28 (${result.errorScore>=20?'high':'moderate'} concern). Please arrange a review with a doctor.`,at:result.at,acknowledged:false});
    else if(prevScreen&&(rank[result.category]>rank[prevScreen.category]||result.errorScore-prevScreen.errorScore>=4))s.alerts.push({id:randomUUID(),type:'screening',message:`${u.name}'s 6CIT screening score changed from ${prevScreen.errorScore}/28 to ${result.errorScore}/28. Consider checking in and arranging a review.`,at:result.at,acknowledged:false});
    await db.transaction(async tx=>{await save(u.id,s,tx);await tx.run('UPDATE assessments SET used=1 WHERE id=?',attempt.id);});
    return response(res,201,{result});
@@ -364,10 +391,27 @@ export async function handler(req,res){
    patientOnly(u);const s=await record(u.id),item=Routine.items(s).find(r=>r.id===b.id);if(!item)fail(404,'Reminder not found.');
    const date=today(),cutoff=Med.addDays(date,-31);s.routine||={items:Routine.items(s),done:{}};s.routine.done||={};
    const done=s.routine.done[date]||={},wasDone=Boolean(done[item.id]);
+   if(!wasDone&&!Routine.open(item,s))fail(409,`You can mark ${item.name} only at its time.`);
    if(wasDone)delete done[item.id];else done[item.id]=new Date().toISOString();
    for(const d of Object.keys(s.routine.done))if(d<cutoff||!Object.keys(s.routine.done[d]).length)delete s.routine.done[d];
    await save(u.id,s);return response(res,200,{ok:true,done:!wasDone});
   }
+  if(path==='/api/vitals'&&req.method==='POST'){
+   const id=await patientTarget(u,b.patient),s=await record(id);
+   const number=(v,label,min,max)=>{const n=Number(v);if(!Number.isInteger(n)||n<min||n>max)fail(400,`Enter ${label} between ${min} and ${max}.`);return n;};
+   const systolic=number(b.systolic,'the upper number',60,260),diastolic=number(b.diastolic,'the lower number',30,180),pulse=String(b.pulse??'').trim()?number(b.pulse,'the pulse',30,220):null;
+   if(diastolic>=systolic)fail(400,'The upper number must be bigger than the lower number.');
+   s.vitals||=[];s.vitals.push({id:randomUUID(),at:new Date().toISOString(),systolic,diastolic,pulse,note:text(b.note,200),by:u.name});s.vitals=s.vitals.slice(-200);
+   if(systolic>=180||diastolic>=110)pushAlert(s,{type:'blood-pressure',message:`Very high blood pressure recorded: ${systolic}/${diastolic}. Please check on them and call a doctor.`});
+   await save(id,s);return response(res,201,{ok:true});
+  }
+  if(path==='/api/vitals'&&req.method==='DELETE'){const id=await patientTarget(u,b.patient),s=await record(id);s.vitals=(s.vitals||[]).filter(v=>v.id!==b.id);await save(id,s);return response(res,200,{ok:true});}
+  if(path==='/api/notes'&&req.method==='POST'){
+   patientOnly(u);const note=text(b.text,2000);if(!note)fail(400,'Write something first.');
+   const s=await record(u.id);s.notes||=[];if(s.notes.length>=300)fail(400,'Remove some older notes first.');
+   s.notes.push({id:randomUUID(),at:new Date().toISOString(),text:note});await save(u.id,s);return response(res,201,{ok:true});
+  }
+  if(path==='/api/notes'&&req.method==='DELETE'){patientOnly(u);const s=await record(u.id);s.notes=(s.notes||[]).filter(n=>n.id!==b.id);await save(u.id,s);return response(res,200,{ok:true});}
   if(path==='/api/medicine/review'&&req.method==='POST'){
    const id=await patientTarget(u,b.patient),s=await record(id);s.interactionReview={names:Med.activeNames(s.medicines),at:new Date().toISOString(),by:u.name,note:text(b.note,200)};await save(id,s);return response(res,200,{ok:true});
   }

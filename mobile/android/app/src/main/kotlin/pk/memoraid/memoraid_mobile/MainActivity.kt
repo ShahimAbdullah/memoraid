@@ -129,6 +129,15 @@ class MainActivity : FlutterActivity() {
                     "listen" -> listen(result)
                     "sms" -> sendSms(call.argument<String>("number") ?: "", call.argument<String>("message") ?: "", result)
                     "steps" -> readSteps(result)
+                    "watch" -> {
+                        try {
+                            if (call.argument<Boolean>("on") == true) AlertWatchService.start(this, call.argument<String>("origin") ?: "")
+                            else AlertWatchService.stop(this)
+                            result.success(null)
+                        } catch (error: Exception) {
+                            result.error("WATCH_FAILED", error.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

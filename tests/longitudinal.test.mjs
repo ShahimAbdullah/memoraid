@@ -16,7 +16,7 @@ async function start(){child=spawn(process.execPath,['server.mjs'],{cwd:new URL(
 async function stop(){if(child?.exitCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited;}}
 before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-longitudinal-'));await start();});
 after(async()=>{await stop();await rm(temp,{recursive:true,force:true});});
-async function account(email,role){const registered=await request('register',{name:'Longitudinal Test',email,password:'research-test-123',role,...(role==='patient'?{age:75}:{})});assert.equal(registered.status,201);const verified=await request('verify-email',{token:await verificationToken(temp,email)});assert.equal(verified.status,200);return verified.cookie;}
+async function account(email,role){const registered=await request('register',{name:'Longitudinal Test',email,password:'Research-test-123',role,...(role==='patient'?{age:75}:{})});assert.equal(registered.status,201);const verified=await request('verify-email',{token:await verificationToken(temp,email)});assert.equal(verified.status,200);return verified.cookie;}
 const toInput=([sex,age,educationYears,mmse,etiv,nwbv])=>({sex:sex===1?'M':'F',age,educationYears,mmse,...(etiv===undefined?{}:{etiv,nwbv}),documented:true});
 
 test('portable longitudinal model matches Python holdout predictions and margins for both variants',()=>{

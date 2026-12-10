@@ -40,6 +40,25 @@ export function sequenceErrors(given, expected) {
 const sequencePoints = errors => errors === 0 ? 0 : errors === 1 ? 2 : 4;
 const words = text => String(text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+
+// Speech recognition runs spoken numbers together ("2019 18" or "9876"), so a run of digits that is
+// not a number from 1 to 20 is split back into the numbers that were said.
+export function countedNumbers(text) {
+  const tokens = String(text).toLowerCase().match(/\d+|[a-z]+/g) || [];
+  return tokens.flatMap(token => {
+    if (!/^\d/.test(token)) return NUMBER_WORDS.includes(token) ? [NUMBER_WORDS.indexOf(token)] : [];
+    if (Number(token) <= 20) return [Number(token)];
+    const numbers = [];
+    for (let i = 0; i < token.length;) {
+      const two = Number(token.slice(i, i + 2)), size = token.length - i >= 2 && two >= 10 && two <= 20 ? 2 : 1;
+      numbers.push(Number(token.slice(i, i + size)));
+      i += size;
+    }
+    return numbers;
+  });
+}
+
 export function scoreAssessment(answers, now = new Date(), address = ADDRESSES[0], picture = null) {
   if (!Array.isArray(answers) || answers.length !== 6) throw new Error('Complete all six questions.');
   if (answers.some(a => (typeof a !== 'string' && typeof a !== 'number') || String(a).length > 300)) throw new Error('Invalid answers.');
@@ -55,8 +74,9 @@ export function scoreAssessment(answers, now = new Date(), address = ADDRESSES[0
     const diff = Math.abs(Number(match[1]) * 60 + Number(match[2]) - current.minutes);
     return Math.min(diff, 1440 - diff) <= 60 ? 0 : 3;
   })();
-  const countErrors = sequenceErrors((countAnswer.match(/\d+/g) || []).map(Number), Array.from({length: 20}, (_, i) => 20 - i));
-  const monthTokens = words(monthsAnswer).map(w => MONTHS.findIndex(m => w.length >= 3 && m.startsWith(w)));
+  const countErrors = sequenceErrors(countedNumbers(countAnswer), Array.from({length: 20}, (_, i) => 20 - i));
+  // Words that are not months ("no", "um", "and") are ignored rather than counted as mistakes.
+  const monthTokens = words(monthsAnswer).map(w => MONTHS.findIndex(m => w.length >= 3 && m.startsWith(w))).filter(i => i >= 0);
   const monthErrors = sequenceErrors(monthTokens, Array.from({length: 12}, (_, i) => 11 - i));
   const recalled = words(recallAnswer), recalledText = ' ' + recalled.join(' ') + ' ';
   const remembered = address.filter(part => {

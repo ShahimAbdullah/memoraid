@@ -16,7 +16,7 @@ async function start(){child=spawn(process.execPath,['server.mjs'],{cwd:new URL(
 async function stop(){if(child?.exitCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited;}}
 before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-cognitive-'));await start();});
 after(async()=>{await stop();await rm(temp,{recursive:true,force:true});});
-async function account(email,role){const registered=await request('register',{name:'Research Test',email,password:'research-test-123',role,...(role==='patient'?{age:75}:{})});assert.equal(registered.status,201);const verified=await request('verify-email',{token:await verificationToken(temp,email)});assert.equal(verified.status,200);return verified.cookie;}
+async function account(email,role){const registered=await request('register',{name:'Research Test',email,password:'Research-test-123',role,...(role==='patient'?{age:75}:{})});assert.equal(registered.status,201);const verified=await request('verify-email',{token:await verificationToken(temp,email)});assert.equal(verified.status,200);return verified.cookie;}
 
 test('portable cognitive model matches Python holdout predictions and margins',()=>{
  assert.equal(engine.validModel(model),true);assert.equal(fixture.features.length,50);

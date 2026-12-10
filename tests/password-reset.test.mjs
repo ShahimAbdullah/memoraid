@@ -14,21 +14,21 @@ before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-reset-'));child=spaw
 after(async()=>{child.kill();await new Promise(r=>child.once('exit',r));await rm(temp,{recursive:true,force:true});});
 async function resetToken(){await delay(50);const files=await readdir(join(temp,'reset-outbox'));const messages=await Promise.all(files.map(async file=>JSON.parse(await readFile(join(temp,'reset-outbox',file),'utf8'))));messages.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));return messages[0].text.match(/#reset=([a-f0-9]{64})/)[1];}
 test('password recovery preserves privacy, revokes sessions and rejects expired or reused links',async()=>{
- const email='reset@outlook.com';const registered=await call('register',{name:'Reset Patient',email,password:'old-password',role:'patient',age:65});assert.equal(registered.status,201);
+ const email='reset@outlook.com';const registered=await call('register',{name:'Reset Patient',email,password:'Old-password1',role:'patient',age:65});assert.equal(registered.status,201);
  const known=await call('forgot-password',{email}),unknown=await call('forgot-password',{email:'unknown@gmail.com'});assert.deepEqual(known,unknown);assert.equal(known.status,200);assert.equal(Object.hasOwn(known.body,'token'),false);
  const token=await resetToken();const db=new DatabaseSync(join(temp,process.env.MEMORAID_LIBSQL_FILE?'libsql.db':'memoraid.sqlite'));
  assert.equal(db.prepare('SELECT hash FROM password_resets').get().hash,createHash('sha256').update(token).digest('hex'));
  assert.equal((await fetch(base+'/data/reset-outbox')).status,404);
- assert.equal((await call('reset-password',{token:'wrong',password:'new-password'})).status,400);
+ assert.equal((await call('reset-password',{token:'wrong',password:'New-password1'})).status,400);
  assert.equal((await call('reset-password',{token,password:'short'})).status,400);
- const success=await call('reset-password',{token,password:'new-password'});assert.equal(success.status,200);
+ const success=await call('reset-password',{token,password:'New-password1'});assert.equal(success.status,200);
  assert.equal((await call('me',null,registered.cookie)).status,401);
- assert.equal((await call('login',{email,password:'old-password'})).status,401);
- assert.equal((await call('login',{email,password:'new-password'})).status,200);
- assert.equal((await call('reset-password',{token,password:'another-password'})).status,400);
- await call('forgot-password',{email});const expired=await resetToken();db.prepare('UPDATE password_resets SET expires=0').run();assert.equal((await call('reset-password',{token:expired,password:'another-password'})).status,400);
+ assert.equal((await call('login',{email,password:'Old-password1'})).status,401);
+ assert.equal((await call('login',{email,password:'New-password1'})).status,200);
+ assert.equal((await call('reset-password',{token,password:'Another-password1'})).status,400);
+ await call('forgot-password',{email});const expired=await resetToken();db.prepare('UPDATE password_resets SET expires=0').run();assert.equal((await call('reset-password',{token:expired,password:'Another-password1'})).status,400);
  await call('forgot-password',{email});const superseded=await resetToken();await call('forgot-password',{email});const fresh=await resetToken();assert.notEqual(fresh,superseded);
- assert.equal((await call('reset-password',{token:superseded,password:'another-password'})).status,400);
- assert.equal((await call('reset-password',{token:fresh,password:'final-password'})).status,200);db.close();
+ assert.equal((await call('reset-password',{token:superseded,password:'Another-password1'})).status,400);
+ assert.equal((await call('reset-password',{token:fresh,password:'Final-password1'})).status,200);db.close();
  let limited=false;for(let i=0;i<41;i++){const r=await call('forgot-password',{email:'unknown@gmail.com'});if(r.status===429){limited=true;break;}assert.equal(r.status,200);}assert.ok(limited,'Recovery requests must be rate limited');
 });

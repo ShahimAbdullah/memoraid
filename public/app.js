@@ -5,18 +5,22 @@ const validEmail=email=>{
  return local.length>0&&local.length<=64&&/^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/i.test(local)&&!local.startsWith('.')&&!local.endsWith('.')&&!local.includes('..')&&labels.length>1&&labels.every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))&&/^[a-z]{2,63}$/i.test(labels.at(-1));
 };
 const emailError='Enter the correct email.';
+const PASSWORD_HINT='At least 8 characters with a capital letter, a small letter and a symbol (such as @ or _).';
+const strongPassword=p=>p.length>=8&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[^A-Za-z0-9]/.test(p);
+function checkNewPassword(password,confirm,who=''){if(!strongPassword(password))throw new Error(who+'Password needs: '+PASSWORD_HINT);if(password!==confirm)throw new Error(who+'The two passwords do not match.');}
 const authLogo=()=>'<div class="auth-logo"><img src="/memoraid-logo.png" alt="Memoraid logo" width="1280" height="1280"></div>';
 const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi'}).format(new Date());
 const date=(s,options={month:'short',day:'numeric'})=>new Date(s).toLocaleDateString('en-US',{timeZone:'Asia/Karachi',...options});
 const clock=t=>{const [h,m]=t.split(':').map(Number);return `${h%12||12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`;};
-const icons={home:'⌂',test:'✎',medicine:'💊',progress:'📊',location:'📍',activities:'🗓️',caregiver:'👥',profile:'♙',reminders:'⏰',settings:'⚙',games:'🎮',alerts:'🔔'};
+const icons={vitals:'🩺',journal:'📝',home:'⌂',test:'✎',medicine:'💊',progress:'📊',location:'📍',activities:'🗓️',caregiver:'👥',profile:'♙',reminders:'⏰',settings:'⚙',games:'🎮',alerts:'🔔'};
 let user=null,state=null,patients=[],caregivers=[],view='login',role='patient',selectedPatient='',tabPeriod='Weekly',lastResult=null;
 let q=0,answers=[],attempt='',reactionReady=false,reactionStarted=0,reactionTimer,locationWatch=null,pollTimer,holdingTimer,toastTimer;
 let game=null,gameData={},gameTimer,booted=false,pending=false;
 let selectedBook=null,bookChapter=0,activeTrack='',musicPlaying=false;
 const calmingAudio=new Audio();calmingAudio.loop=true;calmingAudio.volume=0.3;
+let pendingLogin=null,caregiverToConfirm='';
 let resetToken='',resetDelivery='',verificationEmail='',verificationDelivery='',verificationError='';
-const screens={home:'Home',test:'Memory Test',stage:'Dementia stage check',medicine:'Medicine Reminder',reminders:'Reminders',progress:'Your Progress',location:'Live Location',activities:'Recommended Activities',caregiver:'Caregiver Dashboard',profile:'Profile',settings:'Settings',games:'Memory Games',books:'Books & Stories',music:'Music','test-intro':'Memory Test',result:'Your Result',analyzing:'Analyzing Your Results'};
+const screens={vitals:'Blood Pressure',journal:'Journal & Notes',home:'Home',test:'Memory Test',stage:'Dementia stage check',medicine:'Medicine Reminder',reminders:'Reminders',progress:'Your Progress',location:'Live Location',activities:'Recommended Activities',caregiver:'Caregiver Dashboard',profile:'Profile',settings:'Settings',games:'Memory Games',books:'Books & Stories',music:'Music','test-intro':'Memory Test',result:'Your Result',analyzing:'Analyzing Your Results'};
 async function api(path,data,method=data?'POST':'GET'){
  const connectionMessage='Unable to reach Memoraid. Check your internet connection and the app server address, then try again.';
  let res,body;
@@ -34,20 +38,21 @@ function field(label,name,type='text',value='',extra=''){const input=`<input nam
 const countryNames=new Intl.DisplayNames(['en'],{type:'region'});
 const phoneCountries=window.memoraidPhoneCountries.map(item=>({...item,name:countryNames.of(item.country)})).sort((a,b)=>a.name.localeCompare(b.name));
 function parseContact(value,country){try{if(value.length>80||!/^\+?[0-9\s().-]+$/.test(value))return null;const number=window.libphonenumber.parsePhoneNumberFromString(value,{defaultCountry:country,extract:false});return number?.isValid()&&!number.ext?number:null;}catch{return null;}}
-function phoneField(label,name,value=''){
+function phoneField(label,name,value='',required=false){
  const number=parseContact(String(value??''),'PK'),country=number?.country||'PK',info=phoneCountries.find(item=>item.country===country);
- return `<div class="field phone-field"><label for="${name}">${label} <small>(optional)</small></label><div class="phone-input"><select id="${name}-country" name="${name}Country" data-phone-country="${name}" aria-label="${label} country code">${phoneCountries.map(item=>`<option value="${item.country}" ${item.country===country?'selected':''}>+${item.dial} ${esc(item.name)}</option>`).join('')}</select><input id="${name}" name="${name}" type="tel" inputmode="tel" autocomplete="tel-national" value="${esc(number?.country?number.formatNational():value)}" placeholder="${esc(info.example)}" aria-describedby="${name}-hint ${name}-error" data-contact="${name}"></div><small id="${name}-hint">Example: ${esc(info.example)} or ${esc(info.international)}</small><div id="${name}-error" class="contact-error" role="alert"></div></div>`;
+ return `<div class="field phone-field"><label for="${name}">${label}${required?'':' <small>(optional)</small>'}</label><div class="phone-input"><select id="${name}-country" name="${name}Country" data-phone-country="${name}" aria-label="${label} country code">${phoneCountries.map(item=>`<option value="${item.country}" ${item.country===country?'selected':''}>+${item.dial} ${esc(item.name)}</option>`).join('')}</select><input id="${name}" name="${name}" type="tel" inputmode="tel" autocomplete="tel-national" value="${esc(number?.country?number.formatNational():value)}" ${required?'required':''} placeholder="${esc(info.example)}" aria-describedby="${name}-hint ${name}-error" data-contact="${name}"></div><small id="${name}-hint">Example: ${esc(info.example)} or ${esc(info.international)}</small><div id="${name}-error" class="contact-error" role="alert"></div></div>`;
 }
 function contactError(input,message=''){input.setAttribute('aria-invalid',String(Boolean(message)));input.form.querySelector('#'+input.name+'-error').textContent=message;}
 function updatePhoneHint(select){const input=select.form.elements.namedItem(select.dataset.phoneCountry),info=phoneCountries.find(item=>item.country===select.value);input.placeholder=info.example;select.form.querySelector('#'+input.name+'-hint').textContent=`Example: ${info.example} or ${info.international}`;contactError(input);}
-function validateContact(input){const raw=input.value.trim();if(!raw){contactError(input);return '';}
+function validateContact(input){const raw=input.value.trim();if(!raw){if(input.required){const message='Enter the phone number.';contactError(input,message);throw new Error(message);}contactError(input);return '';}
  const select=input.form.elements.namedItem(input.name+'Country'),number=parseContact(raw,select.value);
  if(!number){const info=phoneCountries.find(item=>item.country===select.value),message=`Enter a valid ${input.name==='emergency'?'emergency contact number':'phone number'} for ${info.name}. Example: ${info.example}.`;contactError(input,message);throw new Error(message);}
+ if(number.country==='PK'&&input.form.id!=='doctor-form'&&!number.number.startsWith('+923')){const message='Enter a Pakistani mobile number starting with 03.';contactError(input,message);throw new Error(message);}
  if(number.country){select.value=number.country;updatePhoneHint(select);input.value=number.formatNational();}else input.value=number.formatInternational();contactError(input);return number.number;
 }
 function button(label,action,style=''){return `<button class="btn ${style}" data-action="${action}">${label}</button>`;}
 function empty(message,ic='🧠'){return `<div class="empty"><div class="badge-icon">${ic}</div>${message}</div>`;}
-async function refresh(){if(!user)return;const r=await api('state');state=r.state;patients=r.patients;caregivers=r.caregivers;if(patients.length&&!patients.some(p=>p.user.id===selectedPatient))selectedPatient=patients[0].user.id;document.body.classList.toggle('large-text',state.settings.largeText);document.documentElement.lang=state.settings.language;syncPhoneReminders();requestSteps();}
+async function refresh(){if(!user)return;const r=await api('state');state=r.state;patients=r.patients;caregivers=r.caregivers;if(patients.length&&!patients.some(p=>p.user.id===selectedPatient))selectedPatient=patients[0].user.id;document.body.classList.toggle('large-text',state.settings.largeText);document.documentElement.lang=state.settings.language;syncPhoneReminders();requestSteps();syncWatch();}
 function current(){return user.role==='caregiver'?patients.find(p=>p.user.id===selectedPatient)?.state:state;}
 function currentUser(){return user.role==='caregiver'?patients.find(p=>p.user.id===selectedPatient)?.user:user;}
 function latest(s=current()){return s?.tests.at(-1);}
@@ -75,20 +80,20 @@ window.addEventListener('popstate',()=>{if(goBack())window.history.pushState({me
 function authFrame(content){return `<div class="auth-wrap"><aside class="auth-art"><div class="brand"><img src="/memoraid-mark-192.png" alt="">MEMORAID</div><div>${authLogo()}<h1>A little care.<br>A stronger tomorrow.</h1><p>Memory exercises, everyday reminders, and a helping hand — all in one familiar place.</p><span class="pill">MEMORY CARE, EVERY DAY</span></div><small>Designed for patients. Connected with caregivers.</small></aside><main class="auth-area"><div class="auth-card">${content}</div></main></div>`;}
 function authContent(){
  if(view==='verifying')return authFrame(`<h1>Verifying your email</h1><p>Please wait while we confirm your address.</p><div class="spinner" role="status" aria-label="Verifying email"></div>`);
- if(['verify-sent','verify-error','verify-request'].includes(view))return authFrame(`<h1>${view==='verify-error'?'Verification link unavailable':'Verify your email'}</h1>${verificationError?`<p class="form-error" role="alert">${esc(verificationError)}</p>`:''}<p>Confirm your email address before signing in. Open the verification link in your email; it expires in 24 hours.</p>${verificationDelivery==='local'?'<div class="notice">Local testing: email delivery is not configured. The verification message is saved privately in data/verification-outbox on the PC running Memoraid. The server operator can open the link to test confirmation.</div>':''}<form id="verification-form">${field('Email address','email','email',verificationEmail,'required autocomplete="email" placeholder="you@example.com"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Resend verification email</button></form><small>Allow one minute between requests. Check your spam folder when email delivery is enabled.</small><p class="center" style="margin-top:16px"><button class="text-btn" data-action="login">Back to login</button></p>`);
+ if(['verify-sent','verify-error','verify-request'].includes(view))return authFrame(`<h1>${view==='verify-error'?'Verification link unavailable':'Verify your email'}</h1>${verificationError?`<p class="form-error" role="alert">${esc(verificationError)}</p>`:''}<p>Confirm your email address before signing in. Open the verification link in your email; it expires in 24 hours.</p>${caregiverToConfirm?`<div class="notice">We also sent a link to your caregiver at <b>${esc(caregiverToConfirm)}</b>. They need to open it, then log in with the password you chose for them.</div>`:''}${pendingLogin?`<p>Opened the link on another phone? Come back here and tap:</p>${button('I have confirmed — continue','continue-after-verify','full')}`:''}${verificationDelivery==='local'?'<div class="notice">Local testing: email delivery is not configured. The verification message is saved privately in data/verification-outbox on the PC running Memoraid. The server operator can open the link to test confirmation.</div>':''}<form id="verification-form">${field('Email address','email','email',verificationEmail,'required autocomplete="email" placeholder="you@example.com"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Resend verification email</button></form><small>Allow one minute between requests. Check your spam folder when email delivery is enabled.</small><p class="center" style="margin-top:16px"><button class="text-btn" data-action="login">Back to login</button></p>`);
 
  if(view==='forgot')return authFrame(`<h1>Forgot password?</h1><p class="muted">Enter your account email to request a password reset link.</p><form id="forgot-form">${field('Email address','email','email','','required autocomplete="email" placeholder="you@example.com"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Send reset link</button></form><p class="center" style="margin-top:20px"><button class="text-btn" data-action="login">Back to login</button></p>`);
  if(view==='reset-sent')return authFrame(`<h1>Check your email</h1><p role="status">If an account uses this email, a reset link has been sent. The link expires in 30 minutes.</p>${resetDelivery==='local'?'<p class="muted">Local testing: email delivery is not configured. The PC running Memoraid saves reset messages in its private data/reset-outbox folder. Ask the person running the server to open your message.</p>':''}<p class="center">${button('Back to login','login','full')}</p><p class="center"><button class="text-btn" data-action="forgot">Request another link</button></p>`);
  if(view==='reset')return authFrame(`<h1>Reset password</h1><p class="muted">Choose a new password for your Memoraid account.</p><form id="reset-form">${field('New password','password','password','','required minlength="8" maxlength="128" autocomplete="new-password"')}${field('Confirm new password','confirm','password','','required minlength="8" maxlength="128" autocomplete="new-password"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Save new password</button></form><p class="center" style="margin-top:20px"><button class="text-btn" data-action="forgot">Request a new link</button></p>`);
  if(view==='roles')return authFrame(`<div class="eyebrow">LET’S GET STARTED</div><h1>Who are you?</h1><p class="muted">Sets up the right experience for you.</p>${['patient','caregiver'].map(r=>`<button class="role-card ${role===r?'active':''}" data-role="${r}"><div class="badge-icon">${r==='patient'?'🧑‍🦳':'🩺'}</div><div><b>I'm ${r==='patient'?'the Patient':'a Caregiver'}</b><small>${r==='patient'?'Memory tests & reminders':'Monitor a loved one'}</small></div><span class="check">${role===r?'●':'○'}</span></button>`).join('')}${button('Continue →','register','full')}<p class="center" style="margin-top:16px"><button class="text-btn" data-action="login">Back to login</button></p>`);
- if(view==='register')return authFrame(`<h1>Create Account</h1><p class="muted">Your journey to everyday memory care.</p><div class="seg">${['patient','caregiver'].map(r=>`<button data-role="${r}" class="${role===r?'active':''}">${r==='patient'?'Patient':'Caregiver'}</button>`).join('')}</div><form id="register-form">${field('Full Name','name','text','','required autocomplete="name"')}${field('Email address','email','email','','required autocomplete="email" placeholder="you@example.com"')}${role==='patient'?field('Age','age','number','','required step="1"')+'<label class="field"><span>Gender</span><select name="gender"><option value="">Select</option><option value="female">Female</option><option value="male">Male</option></select></label>'+phoneField('Emergency Contact','emergency'):''}${phoneField('Your Phone','phone')}${field('Password','password','password','','required minlength="8" maxlength="128" autocomplete="new-password" placeholder="At least 8 characters"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Create Account</button></form><p class="center" style="margin:16px 0 0"><button class="text-btn" data-action="roles">Back to role selection</button></p>`);
+ if(view==='register')return authFrame(`<h1>Create Account</h1><p class="muted">Your journey to everyday memory care.</p><div class="seg">${['patient','caregiver'].map(r=>`<button data-role="${r}" class="${role===r?'active':''}">${r==='patient'?'Patient':'Caregiver'}</button>`).join('')}</div><form id="register-form">${field('Full Name','name','text','','required autocomplete="name"')}${field('Email address','email','email','','required autocomplete="email" placeholder="you@example.com"')}${role==='patient'?field('Age','age','number','','required step="1"')+'<label class="field"><span>Gender</span><select name="gender"><option value="">Select</option><option value="female">Female</option><option value="male">Male</option></select></label>':''}${phoneField('Your Phone','phone','',true)}${field('Password','password','password','','required minlength="8" maxlength="128" autocomplete="new-password"')}<small class="password-hint">${PASSWORD_HINT}</small>${field('Type the password again','confirm','password','','required maxlength="128" autocomplete="new-password"')}${role==='patient'?`<fieldset class="caregiver-signup"><legend>Your caregiver</legend><p class="muted">A family member or helper. They get your SOS alerts and can see your progress.</p>${field('Caregiver’s name','caregiverName','text','','required maxlength="120"')}${field('Caregiver’s email','caregiverEmail','email','','required placeholder="their own email"')}${phoneField('Caregiver’s phone','caregiverPhone','',true)}${field('Password for the caregiver','caregiverPassword','password','','required minlength="8" maxlength="128" autocomplete="new-password"')}${field('Type it again','caregiverConfirm','password','','required maxlength="128" autocomplete="new-password"')}<small>If your caregiver already has a Memoraid account, use its email: their password stays the same.</small></fieldset>`:''}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Create Account</button></form><p class="center" style="margin:16px 0 0"><button class="text-btn" data-action="roles">Back to role selection</button></p>`);
  return authFrame(`${authLogo()}<div class="center"><div class="brand" style="justify-content:center">MEMORAID</div><h1 style="margin-top:24px">Welcome Back!</h1><p class="muted">A familiar place for your memory care.</p></div><form id="login-form">${field('Email address','email','email','','required autocomplete="email" placeholder="you@example.com"')}${field('Password','password','password','','required autocomplete="current-password" placeholder="Enter your password"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Login</button></form><p class="center" style="margin-top:16px"><button class="text-btn" data-action="forgot">Forgot password?</button></p><p class="center" style="margin:22px 0 0"><small>Don't have an account?</small> <button class="text-btn" data-action="roles">Sign Up</button></p><p class="footer-note">Academic prototype · Exercise scores are not a diagnosis.</p>`);
 }
-function navItems(){return user.role==='patient'?['home','test','progress','reminders','medicine','activities','location','caregiver']:['caregiver','progress','reminders','medicine','location'];}
-function shell(content){const unread=(user.role==='patient'?state.alerts.filter(a=>!a.info):patients.flatMap(p=>p.state.alerts)).filter(a=>!a.acknowledged).length;return `<div class="shell"><aside class="sidebar"><div class="brand"><img src="/memoraid-mark-192.png" alt="">MEMORAID</div><div class="caption">EVERYDAY MEMORY CARE</div><nav class="side-nav">${navItems().map(v=>`<button class="${view===v?'active':''}" data-nav="${v}"><span>${icons[v]}</span>${screens[v]}</button>`).join('')}</nav><div class="side-bottom"><div class="care-note"><b>One day at a time 🌱</b>Small steps make a difference. Make a little time for yourself today.</div><nav class="side-nav"><button data-nav="profile" class="${['profile','settings'].includes(view)?'active':''}">♙ Profile & Settings</button></nav><div class="user-chip">${avatar(user.name,user.role==='patient'?state.photoId:'')}<div><b>${esc(user.name)}</b><small>${user.role==='patient'?'Patient':'Caregiver'} account</small></div></div></div></aside><main class="workspace"><header class="topbar"><span class="desktop-date">${new Date().toLocaleDateString('en-US',{timeZone:'Asia/Karachi',weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span><div class="mobile-brand"><div class="brand"><img src="/memoraid-mark-192.png" alt="">MEMORAID</div></div><div class="top-actions"><button class="icon-btn menu-btn" aria-label="Open menu" data-action="menu">☰${unread?`<sup>${unread}</sup>`:''}</button></div></header>${content}<div class="footer-note">MEMORAID · Academic prototype · Not a medical diagnosis</div></main>${hideBottomNav()?'':`<nav class="bottom-nav" aria-label="Main navigation">${(user.role==='patient'?['home','test','reminders','profile']:['caregiver','reminders','location','profile']).map(v=>`<button data-nav="${v}" class="${view===v||(v==='profile'&&view==='settings')?'active':''}"><i>${icons[v]}</i>${v==='reminders'?'REMINDER':v==='caregiver'?'HOME':v.toUpperCase()}</button>`).join('')}</nav>`}</div>`;}
+function navItems(){return user.role==='patient'?['home','test','progress','reminders','medicine','vitals','journal','activities','location','caregiver']:['caregiver','progress','reminders','medicine','vitals','location'];}
+function shell(content){const unread=unreadCount();return `<div class="shell"><aside class="sidebar"><div class="brand"><img src="/memoraid-mark-192.png" alt="">MEMORAID</div><div class="caption">EVERYDAY MEMORY CARE</div><nav class="side-nav">${navItems().map(v=>`<button class="${view===v?'active':''}" data-nav="${v}"><span>${icons[v]}</span>${screens[v]}</button>`).join('')}</nav><div class="side-bottom"><div class="care-note"><b>One day at a time 🌱</b>Small steps make a difference. Make a little time for yourself today.</div><nav class="side-nav"><button data-nav="profile" class="${['profile','settings'].includes(view)?'active':''}">♙ Profile & Settings</button></nav><div class="user-chip">${avatar(user.name,user.role==='patient'?state.photoId:'')}<div><b>${esc(user.name)}</b><small>${user.role==='patient'?'Patient':'Caregiver'} account</small></div></div></div></aside><main class="workspace"><header class="topbar"><span class="desktop-date">${new Date().toLocaleDateString('en-US',{timeZone:'Asia/Karachi',weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span><div class="mobile-brand"><div class="brand"><img src="/memoraid-mark-192.png" alt="">MEMORAID</div></div><div class="top-actions"><button class="icon-btn menu-btn" aria-label="Open menu" data-action="menu">☰${unread?`<sup>${unread}</sup>`:''}</button></div></header>${content}<div class="footer-note">MEMORAID · Academic prototype · Not a medical diagnosis</div></main>${hideBottomNav()?'':`<nav class="bottom-nav" aria-label="Main navigation">${(user.role==='patient'?['home','test','reminders','profile']:['caregiver','reminders','location','profile']).map(v=>`<button data-nav="${v}" class="${view===v||(v==='profile'&&view==='settings')?'active':''}"><i>${icons[v]}</i>${v==='reminders'?'REMINDER':v==='caregiver'?'HOME':v.toUpperCase()}</button>`).join('')}</nav>`}</div>`;}
 function heading(title,desc,action=''){const back=user&&![rootView(),'test','result','analyzing','test-intro'].includes(view)?'<button class="back-btn" data-action="back" aria-label="Go back">‹ Back</button>':'';return `<div class="heading"><div>${back}<div class="eyebrow">${user.role==='patient'?'YOUR EVERYDAY CARE':'CONNECTED CARE'}</div><h1>${title}</h1><p>${desc}</p></div>${action}</div>`;}
 function tile(v,title,desc,color){return `<button class="tile" data-nav="${v}" style="--accent:${color}"><span class="badge-icon">${icons[v]}</span><b>${title}</b><small>${desc}</small></button>`;}
-function home(){const t=latest(),completed=(state.activities[day()]||[]).length,taken=state.medicines.filter(m=>m.taken.includes(day())).length;return `${heading(`Hello ${esc(user.name.split(' ')[0])}!`,'How are you feeling today?',`<span class="pill">🌿 A little progress, every day</span>`)}<div class="dashboard-layout"><div><section class="hero"><div><div style="font-size:11px;letter-spacing:1.5px;opacity:.8;margin-bottom:10px">YOUR MEMORY MATTERS</div><h2>Let’s keep your mind active.</h2><p>A few minutes of practice today.<br>A positive step for tomorrow.</p>${nextTestDate()?`<div class="hero-note">Next memory test: <b>${longDay(nextTestDate())}</b></div>`:button(t?'Retake your memory test →':'Take your first memory test →','start-test')}</div><div class="hero-art" aria-hidden="true">🧠</div></section><div class="section-label"><h3>Your care, at a glance</h3><small>Made for your day</small></div><div class="tiles">${tile('progress','Progress','View your results','#4a90d9')}${tile('medicine','Medicine','Your daily reminders','#e2574c')}${tile('location','GPS Location','Share your live location','#d4a13a')}${tile('activities','Activities','Recommended for you','#8b6fd1')}${tile('caregiver','Caregiver','Stay connected','#d16fa0')}</div></div><aside class="aside-panels"><div class="panel"><h3>Your latest check-in</h3>${t?(is6cit(t)?`<div style="font-size:38px;font-weight:700;color:${CATEGORY_COLORS[t.category]};margin-top:18px">${percentOf(t)}%</div><small>Memory screening · ${date(t.at)}</small><div class="meter"><i style="width:${percentOf(t)}%"></i></div><p class="muted">${LEVELS[t.category].label}</p>`:`<div style="font-size:38px;font-weight:700;color:var(--dark);margin-top:18px">${t.score}<span style="font-size:16px;color:var(--muted)"> / 100</span></div><small>Older exercise score · ${date(t.at)}</small><div class="meter"><i style="width:${t.score}%"></i></div><p class="muted">${esc(t.summary)}</p>`)+`${button('View progress','progress','outline full small')}`:empty('Your first test will appear here.')}<div class="row"><span>🗓️</span><div><b>Activities</b><small>${completed} of 4 completed today</small></div></div><div class="row"><span>💊</span><div><b>Medicine</b><small>${taken} of ${state.medicines.length} taken today</small></div></div></div><div class="panel"><h3>How are you feeling?</h3><small>A moment to check in with yourself.</small><div class="moods">${[['good','😊','Good'],['okay','😐','Okay'],['low','😔','Low']].map(([v,i,l])=>`<button data-mood="${v}" class="${state.mood?.day===day()&&state.mood.value===v?'active':''}">${i}<small>${l}</small></button>`).join('')}</div></div></aside></div>`;}
+function home(){const t=latest(),completed=(state.activities[day()]||[]).length,taken=state.medicines.filter(m=>m.taken.includes(day())).length;return `${heading(`Hello ${esc(user.name.split(' ')[0])}!`,'How are you feeling today?',`<span class="pill">🌿 A little progress, every day</span>`)}<div class="dashboard-layout"><div><section class="hero"><div><div style="font-size:11px;letter-spacing:1.5px;opacity:.8;margin-bottom:10px">YOUR MEMORY MATTERS</div><h2>Let’s keep your mind active.</h2><p>A few minutes of practice today.<br>A positive step for tomorrow.</p>${nextTestDate()?`<div class="hero-note">Next memory test: <b>${longDay(nextTestDate())}</b></div>`:button(t?'Retake your memory test →':'Take your first memory test →','start-test')}</div><div class="hero-art" aria-hidden="true">🧠</div></section><div class="section-label"><h3>Your care, at a glance</h3><small>Made for your day</small></div><div class="tiles">${tile('progress','Progress','View your results','#4a90d9')}${tile('medicine','Medicine','Your daily reminders','#e2574c')}${tile('location','GPS Location','Share your live location','#d4a13a')}${tile('activities','Activities','Recommended for you','#8b6fd1')}${tile('caregiver','Caregiver','Stay connected','#d16fa0')}${tile('journal','Journal','Notes to remember','#3f9d8f')}</div></div><aside class="aside-panels"><div class="panel"><h3>Your latest check-in</h3>${t?(is6cit(t)?`<div style="font-size:38px;font-weight:700;color:${levelInfo(t).color};margin-top:18px">${percentOf(t)}%</div><small>Memory screening · ${date(t.at)}</small><div class="meter"><i style="width:${percentOf(t)}%"></i></div><p class="muted">${levelInfo(t).label}</p>`:`<div style="font-size:38px;font-weight:700;color:var(--dark);margin-top:18px">${t.score}<span style="font-size:16px;color:var(--muted)"> / 100</span></div><small>Older exercise score · ${date(t.at)}</small><div class="meter"><i style="width:${t.score}%"></i></div><p class="muted">${esc(t.summary)}</p>`)+`${button('View progress','progress','outline full small')}`:empty('Your first test will appear here.')}<div class="row"><span>🗓️</span><div><b>Activities</b><small>${completed} of 4 completed today</small></div></div><div class="row"><span>💊</span><div><b>Medicine</b><small>${taken} of ${state.medicines.length} taken today</small></div></div></div><div class="panel"><h3>How are you feeling?</h3><small>A moment to check in with yourself.</small><div class="moods">${[['good','😊','Good'],['okay','😐','Okay'],['low','😔','Low']].map(([v,i,l])=>`<button data-mood="${v}" class="${state.mood?.day===day()&&state.mood.value===v?'active':''}">${i}<small>${l}</small></button>`).join('')}</div></div></aside></div>`;}
 const MONTH_NAMES=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const questions=[
  {id:'year',title:'What year is it?',hint:'Type the year.',type:'number',answer:true},
@@ -151,7 +156,9 @@ async function nextQuestion(){
 }
 // ---- Speaking an answer (optional; typing always works) ----
 const canListen=()=>Boolean(window.MemoraidListen||window.SpeechRecognition||window.webkitSpeechRecognition);
-window.__memoraidHeard=heard=>{const input=$('#answer')||$('#game-form [name="answer"]');if(!input||!heard)return;input.value=(input.value?input.value+' ':'')+heard;};
+// Numbers said quickly arrive run together ("2019"); show them separately, as the scoring reads them.
+const spaceNumbers=text=>String(text).replace(/\d+/g,run=>{if(Number(run)<=20)return run;const out=[];for(let i=0;i<run.length;){const two=Number(run.slice(i,i+2)),size=run.length-i>=2&&two>=10&&two<=20?2:1;out.push(run.slice(i,i+size));i+=size;}return out.join(' ');});
+window.__memoraidHeard=heard=>{const input=$('#answer')||$('#game-form [name="answer"]')||$('#note-text');if(!input||!heard)return;const text=view==='test'&&questions[q]?.id==='count'?spaceNumbers(heard):heard;input.value=(input.value?input.value+' ':'')+text;};
 function listen(){
  stopSpeaking();
  if(window.MemoraidListen){window.MemoraidListen.postMessage('listen');return;}
@@ -159,31 +166,42 @@ function listen(){
  const r=new Recognition();r.lang='en-US';r.onresult=e=>window.__memoraidHeard(e.results[0][0].transcript);r.onerror=()=>toast('I could not hear that. Please try again or type.');r.start();toast('Listening…');
 }
 // ---- Results ----
-const LEVELS={normal:{label:'Normal range',note:'No sign of memory problems on this screening.'},mild:{label:'Early signs (mild range)',note:'Early signs can be helped when found early. Please talk to a doctor soon.'},significant:{label:'High concern',note:'Please contact your doctor.'}};
+// Shown levels. The 6CIT's published lines are kept (0–7 normal, 8–9 mild, 10 and over needs a doctor);
+// Memoraid splits the last group into moderate (10–19 error points) and high (20–28).
+const LEVELS={
+ normal:{label:'Normal range',color:'var(--teal)',note:'No sign of memory problems on this screening.',doctor:''},
+ mild:{label:'Mild concern',color:'#b7791f',note:'Early signs can be helped when found early.',doctor:'Talk to your doctor'},
+ moderate:{label:'Moderate concern',color:'#d2691e',note:'Please arrange a visit to your doctor.',doctor:'Please see your doctor'},
+ high:{label:'High concern',color:'var(--danger)',note:'Please contact your doctor soon.',doctor:'Please contact your doctor'}
+};
+const screenLevel=t=>t.errorScore<=7?'normal':t.errorScore<=9?'mild':t.errorScore<=19?'moderate':'high';
+const levelInfo=t=>LEVELS[screenLevel(t)];
+// One score everywhere: points answered correctly out of 28, and the same thing as a percentage.
+const pointsOf=t=>28-t.errorScore;
 function areaScores(t){
  if(t.areas)return t.areas;
  const share=ids=>{const list=t.items.filter(i=>ids.includes(i.id));return Math.round((1-list.reduce((n,i)=>n+i.points,0)/list.reduce((n,i)=>n+i.max,0))*100);};
  return {memory:share(['recall']),orientation:share(['year','month','time']),attention:share(['count','months'])};
 }
-const percentOf=t=>t.percent??Math.round((28-t.errorScore)/28*100);
-function testHeadline(t){return is6cit(t)?`${percentOf(t)}% · ${LEVELS[t.category].label}`:`Exercise score ${t.score}/100`;}
+const percentOf=t=>Math.round(pointsOf(t)/28*100);
+function testHeadline(t){return is6cit(t)?`${percentOf(t)}% · ${levelInfo(t).label}`:`Exercise score ${t.score}/100`;}
 function stats(t){
  if(!is6cit(t))return `<div class="stat-grid">${[['Memory',t.memory],['Attention',t.attention],['Orientation',t.orientation],['Reaction',t.reaction]].map(([l,v])=>`<div class="stat"><small>${l} Score</small><b>${v}%</b><div class="meter"><i style="width:${v}%"></i></div></div>`).join('')}</div><p class="muted">Older memory exercise (before the 6CIT screening test).</p>`;
  const a=areaScores(t);
  return `<div class="area-bars">${[['🧠','Memory',a.memory],['🗓️','Orientation (date and time)',a.orientation],['🎯','Attention',a.attention]].map(([icon,label,v])=>`<div class="area"><span>${icon} ${label}</span><b>${v}%</b><div class="meter"><i style="width:${v}%"></i></div></div>`).join('')}</div>`;
 }
-const resultSpeech=t=>`Your memory score is ${percentOf(t)} percent. ${LEVELS[t.category].label}. ${LEVELS[t.category].note}`;
+const resultSpeech=t=>`Your memory score is ${percentOf(t)} percent. ${levelInfo(t).label}. ${levelInfo(t).note}`;
 function resultScreen(){
  const t=lastResult||latest();
  if(!t)return testIntroScreen();
  if(!is6cit(t))return `<div class="content-narrow">${heading('Your Result','Older memory exercise result.')}<div class="panel center"><h2>${esc(t.summary)}</h2></div>${stats(t)}<div class="actions">${button('Go to Dashboard','home','full')}</div></div>`;
- const level=LEVELS[t.category],percent=percentOf(t),color=CATEGORY_COLORS[t.category],next=nextTestDate(),doctor=state.doctor?.phone;
+ const key=screenLevel(t),level=LEVELS[key],percent=percentOf(t),color=level.color,next=nextTestDate(),doctor=state.doctor?.phone;
  return `<div class="content-narrow sixcit-result">${heading('Your Result','Memory screening')}
- <div class="panel center"><div class="score-ring" style="--p:${percent};--ring:${color}" role="img" aria-label="${percent} percent"><span class="sixcit-score">${percent}%</span></div><h2 style="color:${color}">${level.label}</h2><p class="score-line">Test score: <b>${t.errorScore} out of 28</b> <small>(0–7 normal · 8–9 mild · 10–28 high)</small></p><p>${level.note}</p>${t.category!=='normal'?`<div class="doctor-box ${t.category}"><b>${t.category==='significant'?'Please contact your doctor':'Talk to your doctor'}</b>${doctor?`<div class="actions"><a class="btn small" href="tel:${esc(doctor)}">📞 Call doctor</a></div>`:''}</div>`:''}<button class="text-btn" data-say="${esc(resultSpeech(t))}">🔊 Read again</button></div>
+ <div class="panel center"><div class="score-ring" style="--p:${percent};--ring:${color}" role="img" aria-label="${percent} percent"><span class="sixcit-score">${percent}%</span></div><h2 style="color:${color}">${level.label}</h2><p class="score-line">You scored <b>${pointsOf(t)} out of 28</b> points</p><div class="level-scale" aria-label="Levels">${[['high','High','0–8'],['moderate','Moderate','9–18'],['mild','Mild','19–20'],['normal','Normal','21–28']].map(([id,name,range])=>`<span class="${id===key?'on':''}" style="--c:${LEVELS[id].color}"><b>${name}</b><small>${range}</small></span>`).join('')}</div><p>${level.note}</p>${level.doctor?`<div class="doctor-box ${key}"><b>${level.doctor}</b>${doctor?`<div class="actions"><a class="btn small" href="tel:${esc(doctor)}">📞 Call doctor</a></div>`:''}</div>`:''}<button class="text-btn" data-say="${esc(resultSpeech(t))}">🔊 Read again</button></div>
  <section class="panel">${stats(t)}${Number.isFinite(t.picturePercent)?`<p class="muted">Picture order memory: <b>${t.picturePercent}%</b></p>`:''}</section>
  <div class="actions">${button('Go to Dashboard','home','full')}${button('View progress','progress','outline full')}</div>
  ${next?`<p class="center muted">Next test: ${longDay(next)}</p>`:''}
- <div class="notice"><b>This is a screening test, not a diagnosis.</b> Only a doctor can diagnose dementia. Score based on the 6CIT (${t.errorScore} of 28 error points; ${esc(t.reference)}).</div></div>`;
+ <div class="notice"><b>This is a screening test, not a diagnosis.</b> Only a doctor can diagnose dementia. Score based on the 6CIT screening test (${esc(t.reference)}).</div></div>`;
 }
 // ---- Dementia stage check from a doctor's MMSE score (OASIS data from Kaggle) ----
 function stageScreen(){
@@ -193,11 +211,11 @@ function stageScreen(){
 function cognitiveHistory(){const entries=current()?.cognitiveTests||[];return entries.length?`<section class="panel"><h3>Stage check history</h3>${entries.slice().reverse().slice(0,10).map(result=>`<div class="row"><div><b>${esc(result.label)}</b><small>${date(result.at)} · MMSE ${result.inputs.mmse}/30 · Research only</small></div></div>`).join('')}</section>`:'';}
 function activityScreen(){
  const done=state.activities[day()]||[],walks=state.walks?.[day()]||[],minutes=walks.reduce((sum,walk)=>sum+walk.minutes,0);
- const card=(id,icon,title,detail,attr)=>`<button class="mini-card ${done.includes(id)?'done':''}" ${attr}>${done.includes(id)?'<span class="tick" aria-label="Done today">✓</span>':''}<span class="mini-icon" aria-hidden="true">${icon}</span><b>${title}</b><small>${detail}</small></button>`;
- return `<div class="content-narrow activities-page">${heading('Activities','Tap one. A green tick appears when you have done it.')}<div class="mini-grid">${card('games','🎮','Memory Games','Play and relax','data-action="games"')}${card('walk','🚶','Daily Walk',walkSummary(minutes),'data-action="log-walk"')}${card('read','📖','Books & Stories','Read or listen','data-action="open-books"')}</div></div>`;
+ const cards=[['games','🎮','Memory Games','Enjoy a game. Pick any one you like.','Play','games'],['walk','🚶','Daily Walk',walkSummary(minutes),'Start walk','log-walk'],['read','📖','Books & Stories','Read a story, or listen to it.','Open books','open-books'],['music','🎵','Music','Songs for memory, calm and comfort.','Open music','open-music']];
+ return `<div class="content-narrow activities-page">${heading('Activities','A green tick appears when you have done one.')}${cards.map(([id,icon,title,description,label,action])=>`<div class="activity ${done.includes(id)?'done':''}"><div class="badge-icon">${icon}</div><div class="description"><b>${title}</b><p>${description}</p>${done.includes(id)?'<span class="done-mark">✓ Done today</span>':''}</div><div class="actions">${button(label,action,done.includes(id)?'outline':'')}</div></div>`).join('')}</div>`;
 }
 let stepsToday=null,stepStatus='';
-function walkSummary(minutes){if(stepsToday!==null)return `${stepsToday.toLocaleString('en-US')} steps today`;return minutes?`${minutes} minutes today`:window.MemoraidSteps?'Count my steps':'Add your walk';}
+function walkSummary(minutes){if(walkStartedAt())return 'Walking now…';if(stepsToday!==null)return `${stepsToday.toLocaleString('en-US')} steps today`;return minutes?`${minutes} minutes today`:window.MemoraidSteps?'Count my steps':'Add your walk';}
 function requestSteps(ask=false){if(window.MemoraidSteps&&user?.role==='patient')window.MemoraidSteps.postMessage(ask?'ask':'read');}
 window.__memoraidSteps=result=>{
  stepsToday=Number.isFinite(result?.steps)?result.steps:null;stepStatus=result?.error||'';
@@ -224,8 +242,7 @@ function musicScreen(){
  ${chips([['all','All music','🎵'],...cats.map(c=>[c.id,c.title,c.icon])],musicCategory,'data-music-category')}
  ${sections||`<div class="panel">${empty('No songs in Memoraid match your search. Use the YouTube link above to search online.','🎵')}</div>`}
  <label class="field music-volume"><span>Music volume</span><input id="music-volume" type="range" min="0" max="100" value="${Math.round(calmingAudio.volume*100)}" aria-label="Music volume"></label>
- <div class="notice">Songs marked ↗ open on YouTube or Quran.com and need an internet connection. They are not stored in Memoraid, so they cannot be downloaded here. Memoraid’s own melodies and instrumentals can be downloaded.</div>
- ${button('Mark music activity done','finish-music','full')}</div>`;
+ <div class="notice">Songs marked ↗ open on YouTube or Quran.com and need an internet connection. They are not stored in Memoraid, so they cannot be downloaded here. Memoraid’s own melodies and instrumentals can be downloaded.</div></div>`;
 }
 function songRow(s){
  const playing=(s.type==='file'&&activeTrack===s.id&&musicPlaying)||(s.type==='melody'&&activeMelody===s.id),hidden=s.guess&&!revealedSongs.has(s.id),title=hidden?'Guess this tune!':s.title;
@@ -248,6 +265,7 @@ function scheduleMelody(ctx,s,dest,start){
 function stopMelody(){if(melodyStop)melodyStop();melodyStop=null;activeMelody='';}
 function playMelodySong(id){
  const s=Lib.music.songs.find(x=>x.id===id);if(!s)return;if(activeMelody===id){stopMelody();render();return;}
+ markActivity('music').catch(()=>{});
  stopMelody();if(musicPlaying){calmingAudio.pause();musicPlaying=false;}
  const C=window.AudioContext||window.webkitAudioContext;if(!C){toast('Playing melodies is not supported on this device.');return;}
  const ctx=new C(),master=ctx.createGain();master.gain.value=Math.max(0.05,calmingAudio.volume*2);master.connect(ctx.destination);
@@ -298,8 +316,39 @@ function readPage(){
  window.speechSynthesis.cancel();window.speechSynthesis.speak(u);
 }
 function downloadBook(){const b=allBooks().find(x=>x.id===selectedBook);if(!b)return;const text=[b.title,b.author,'',...b.pages.map((pg,i)=>{const p=pageOf(pg);return `Page ${i+1}\n${p.heading?p.heading+'\n':''}${p.text}\n`;})].join('\n');saveFile(fileName(b.title)+'.txt',new Blob([text],{type:'text/plain;charset=utf-8'}));toast('Story downloaded.');}
-async function toggleMusic(id){const track=window.MemoraidWellness.tracks.find(item=>item.id===id);if(!track)return;if(activeTrack===id&&musicPlaying){calmingAudio.pause();musicPlaying=false;}else{if(activeTrack!==id){calmingAudio.src=track.src;activeTrack=id;}await calmingAudio.play();musicPlaying=true;}render();}
-function logWalk(){const walks=state.walks?.[day()]||[];requestSteps(true);showModal(`<h2>Daily walk</h2>${window.MemoraidSteps?`<p class="step-line" id="step-line">${stepsToday!==null?`${stepsToday} steps today`:'Reading your step counter…'}</p><p class="muted">If your phone has no step sensor, add your walking time below.</p>`:'<p>Enter how long you walked. Automatic step counting works in the Android app on phones with a step sensor.</p>'}<form id="walk-form">${field('Walking time (minutes)','minutes','number','','required min="1" max="1440" step="1" inputmode="numeric" placeholder="e.g. 15"')}${field('Start time (optional)','time','time')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Save walk</button></form>${walks.length?`<h3 style="margin-top:24px">Today’s walks</h3>${walks.map(walk=>`<div class="row"><div><b>${walk.minutes} minutes</b><small>${walk.time?clock(walk.time):'Time not entered'}</small></div><button class="text-btn end" data-delete-walk="${walk.id}" aria-label="Remove ${walk.minutes} minute walk">Remove</button></div>`).join('')}`:''}`);}
+async function toggleMusic(id){const track=window.MemoraidWellness.tracks.find(item=>item.id===id);if(!track)return;if(activeTrack===id&&musicPlaying){calmingAudio.pause();musicPlaying=false;}else{if(activeTrack!==id){calmingAudio.src=track.src;activeTrack=id;}await calmingAudio.play();musicPlaying=true;markActivity('music').catch(()=>{});}render();}
+const WALK_GOAL=15;
+const walkedToday=()=>(state.walks?.[day()]||[]).reduce((sum,w)=>sum+w.minutes,0);
+const walkStartedAt=()=>Number(localStorage.getItem('memoraid.walkStart'))||0;
+const stopwatch=ms=>{const t=Math.max(0,Math.floor(ms/1000));return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;};
+let walkTicker=null;
+function logWalk(){
+ const walks=state.walks?.[day()]||[],started=walkStartedAt();requestSteps(true);
+ showModal(`<h2>Daily walk</h2><p class="muted">Walk for ${WALK_GOAL} minutes. Press Start when you set off and Stop when you finish.</p>
+ <div class="walk-timer"><b id="walk-clock">${started?stopwatch(Date.now()-started):'00:00'}</b>${started?button('■ Stop walk','stop-walk','danger full'):button('▶ Start walk','start-walk','full')}</div>
+ ${stepsToday!==null?`<p class="step-line" id="step-line">${stepsToday} steps today</p>`:''}
+ <details><summary>Add a walk by hand</summary><form id="walk-form">${field('Walking time (minutes)','minutes','number','','required min="1" max="1440" step="1" inputmode="numeric" placeholder="e.g. 15"')}${field('Start time (optional)','time','time')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Save walk</button></form></details>
+ ${walks.length?`<h3 style="margin-top:18px">Today’s walks · ${walkedToday()} minutes</h3>${walks.map(walk=>`<div class="row"><div><b>${walk.minutes} minutes</b><small>${walk.time?clock(walk.time):'Time not entered'}</small></div><button class="text-btn end" data-delete-walk="${walk.id}" aria-label="Remove ${walk.minutes} minute walk">Remove</button></div>`).join('')}`:''}`);
+ clearInterval(walkTicker);
+ if(started)walkTicker=setInterval(()=>{const clockText=$('#walk-clock');if(!clockText||!walkStartedAt()){clearInterval(walkTicker);return;}const elapsed=Date.now()-walkStartedAt();clockText.textContent=stopwatch(elapsed);if(elapsed>=WALK_GOAL*60000&&!notified.has('walk-goal')){notified.add('walk-goal');playAlarm();say(`Well done. You have walked for ${WALK_GOAL} minutes.`);}},1000);
+}
+function startWalk(){localStorage.setItem('memoraid.walkStart',String(Date.now()));notified.delete('walk-goal');hideModal();logWalk();say('Your walk has started.');}
+async function stopWalk(){
+ const started=walkStartedAt();if(!started)return;
+ const minutes=Math.min(1440,Math.max(1,Math.round((Date.now()-started)/60000)));
+ await api('walk',{minutes,time:Med.localNow(new Date(started)).time});localStorage.removeItem('memoraid.walkStart');clearInterval(walkTicker);
+ await refresh();hideModal();render();toast(`Well done. You walked ${minutes} minute${minutes===1?'':'s'}.`);say(`Well done. You walked ${minutes} minutes.`);
+}
+function nudgeWalk(now){
+ const walk=Routine.items(state).find(r=>r.id==='walk'&&r.enabled);if(!walk||walkStartedAt()||walkedToday()>=WALK_GOAL)return false;
+ const late=Med.minutes(now.time)-Med.minutes(walk.time);if(late<0||late>=60||beforeStart(walk.time,now)&&late>=15)return false;
+ const key=`${now.date}|walk|${Math.floor(late/15)}`;
+ if(notified.has(key)||(snoozedDoses.get(key)||0)>Date.now())return false;
+ notified.add(key);
+ showModal(`<div class="center med-reminder"><span class="eyebrow">WALK TIME</span><div class="reminder-big-icon">🚶</div><h2>Time for a ${WALK_GOAL} minute walk</h2><p class="muted">I will remind you again in 15 minutes until you have walked.</p><div class="actions"><button class="btn full" data-action="start-walk">▶ Start walk</button><button class="btn outline full" data-action="close-modal">Later</button></div></div>`);
+ playAlarm();if(state.settings.voiceReminders!==false)say(`It is time for your ${WALK_GOAL} minute walk.`);
+ return true;
+}
 
 function patientPicker(){return user.role==='caregiver'&&patients.length?`<label class="field"><span>Patient</span><select id="patient-picker">${patients.map(p=>`<option value="${p.user.id}" ${p.user.id===selectedPatient?'selected':''}>${esc(p.user.name)}</option>`).join('')}</select></label>`:'';}
 const Med=window.MemoraidMedicine;
@@ -412,10 +461,19 @@ function showMedicineReminder(d){
  playAlarm();if(state.settings.voiceReminders!==false)speakMedicine(m);
  if(state.settings.notifications&&'Notification' in window&&Notification.permission==='granted')new Notification('Memoraid medicine reminder',{body:`${m.name} ${m.dose||''}`.trim(),icon:'/memoraid-mark-192.png'});
 }
+// No reminder pop-ups during the test or before the first one, so a new account starts quietly.
+const popupsAllowed=()=>user?.role==='patient'&&!$('#modal').open&&!TEST_VIEWS.includes(view)&&state.tests.length>0;
+// Reminders from earlier than the first time this phone saw the account are not replayed.
+function beforeStart(time,now){
+ const key='memoraid.since.'+user.id;let since=localStorage.getItem(key);
+ if(!since){since=`${now.date} ${now.time}`;localStorage.setItem(key,since);}
+ const [startDate,startTime]=since.split(' ');return startDate===now.date&&time<startTime;
+}
 function checkMedicineReminders(){
- if(user?.role!=='patient'||$('#modal').open)return;
+ if(!popupsAllowed())return;
  const now=Med.localNow();
  for(const d of Med.dosesOn(state.medicines,now.date,now)){
+  if(beforeStart(d.time,now))continue;
   const key=`${now.date}|${d.medicine.id}|${d.time}`,late=Med.minutes(now.time)-Med.minutes(d.time);
   if(d.status==='pending'&&late>=-5&&late<0&&!notified.has('pre|'+key)){notified.add('pre|'+key);toast(`In 5 minutes: ${d.medicine.name}${d.medicine.dose?' · '+d.medicine.dose:''}`);playAlarm();if(state.settings.voiceReminders!==false)speakMedicine(d.medicine,true);continue;}
   if(d.status!=='pending'||late<0||late>120||notified.has(key)||(snoozedDoses.get(key)||0)>Date.now())continue;
@@ -432,9 +490,17 @@ function photoMenu(){
 }
 // ---- Daily reminders: namaz, meals, health ----
 const ROUTINE_STATUS={done:['✓ Done','med-ok'],due:['Due now','due'],missed:['Missed','missed'],upcoming:['Upcoming','']};
+const isPressure=r=>r.id==='bp'||/blood pressure/i.test(r.name);
+function routineAction(r,s,now,st){
+ if(user.role!=='patient')return '';
+ if(st==='done')return `<button class="btn small outline" data-routine-done="${esc(r.id)}">Undo</button>`;
+ if(!Routine.open(r,s,now))return `<span class="locked" title="Only at its time">🔒</span>`;
+ if(isPressure(r))return `<button class="btn small" data-nav="vitals">Enter reading</button>`;
+ return `<button class="btn small" data-routine-done="${esc(r.id)}">Mark done</button>`;
+}
 function routineRow(r,s,now){
  const st=Routine.status(r,s,now),[label,cls]=ROUTINE_STATUS[st];
- return `<div class="row routine-row ${st}"><div class="badge-icon">${Routine.KINDS[r.kind].icon}</div><div><b>${esc(r.name)}</b><small>${clock(r.time)} <span class="status-pill ${cls}">${label}</span></small></div><div class="end actions">${user.role==='patient'?`<button class="btn small ${st==='done'?'outline':''}" data-routine-done="${esc(r.id)}">${st==='done'?'Undo':'Mark done'}</button>`:''}</div></div>`;
+ return `<div class="row routine-row ${st}"><div class="badge-icon">${Routine.KINDS[r.kind].icon}</div><div><b>${esc(r.name)}</b><small>${clock(r.time)} <span class="status-pill ${cls}">${label}</span></small></div><div class="end actions">${routineAction(r,s,now,st)}</div></div>`;
 }
 function remindersScreen(){
  const s=current();
@@ -444,6 +510,7 @@ function remindersScreen(){
  return `<div class="content-narrow reminders-page">${heading('Reminders',`Today, ${longDate(now.date)}`,`<div class="heading-actions">${button('+ Add reminder','add-reminder','small')}${button('✎ Edit','edit-routine','outline small')}</div>`)}${patientPicker()}
  <section class="panel reminder-summary"><span class="eyebrow">NEXT REMINDER</span><h2>${next?`${Routine.KINDS[next.kind].icon} ${esc(next.name)} · ${clock(next.time)}`:'All done for today 🌙'}</h2><p class="muted">${done} of ${on.length} daily reminders done today.</p></section>
  ${phoneReminderPanel()}
+ <button class="panel reminder-medicine" data-nav="vitals"><span class="badge-icon">🩺</span><span><b>Blood pressure</b><small>${s.vitals?.length?`Last: ${s.vitals.at(-1).systolic}/${s.vitals.at(-1).diastolic} on ${date(s.vitals.at(-1).at)}`:'No readings yet'}</small></span><span class="end">Open →</span></button>
  <button class="panel reminder-medicine" data-nav="medicine"><span class="badge-icon">💊</span><span><b>Medicine</b><small>${med.total?`${med.taken} of ${med.total} doses taken today${med.missed?` · ${med.missed} missed`:''}`:'No doses scheduled today'}</small></span><span class="end">Open →</span></button>
  ${['namaz','meal','health','other'].filter(k=>k!=='other'||on.some(r=>r.kind==='other')).map(section).join('')}
  <div class="notice">Namaz times start with typical Karachi times. Tap “Edit” to match your local mosque timetable.${off?` ${off} reminder${off===1?' is':'s are'} turned off.`:''}${phoneReminders()?'':' In a web browser, reminders sound only while Memoraid is open.'}</div></div>`;
@@ -459,19 +526,26 @@ function editRoutine(){
 function speakRoutine(r){if(!r)return false;return say(routineSpeech(r));}
 function showRoutineReminder(r,key){
  const k=Routine.KINDS[r.kind];
- showModal(`<div class="center med-reminder"><span class="eyebrow">${k.label.toUpperCase()} REMINDER · ${clock(r.time)}</span><div class="reminder-big-icon">${k.icon}</div><h2>${esc(r.name)}</h2><p class="muted">${r.kind==='namaz'?'It is time for prayer.':r.kind==='meal'?'It is time to eat.':'Time for your health reminder.'}</p><div class="actions"><button class="btn full" data-routine-done="${esc(r.id)}">✓ Done</button><button class="btn outline full" data-snooze="${key}">Snooze 10 minutes</button><button class="btn outline full" data-speak-routine="${esc(r.id)}">🔊 Repeat aloud</button></div></div>`);
+ showModal(`<div class="center med-reminder"><span class="eyebrow">${k.label.toUpperCase()} REMINDER · ${clock(r.time)}</span><div class="reminder-big-icon">${k.icon}</div><h2>${esc(r.name)}</h2><p class="muted">${r.kind==='namaz'?'It is time for prayer.':r.kind==='meal'?'It is time to eat.':'Time for your health reminder.'}</p><div class="actions">${isPressure(r)?'<button class="btn full" data-nav="vitals">Enter my reading</button>':`<button class="btn full" data-routine-done="${esc(r.id)}">✓ Done</button>`}<button class="btn outline full" data-snooze="${key}">Snooze 10 minutes</button><button class="btn outline full" data-speak-routine="${esc(r.id)}">🔊 Repeat aloud</button></div></div>`);
  playAlarm();if(state.settings.voiceReminders!==false)speakRoutine(r);
  if(state.settings.notifications&&'Notification' in window&&Notification.permission==='granted')new Notification(`Memoraid ${k.label.toLowerCase()} reminder`,{body:r.name,icon:'/memoraid-mark-192.png'});
 }
 function checkRoutineReminders(){
- if(user?.role!=='patient'||$('#modal').open)return;
+ if(!popupsAllowed())return;
  const now=Med.localNow();
+ if(nudgeWalk(now))return;
  for(const r of Routine.items(state)){
-  if(!r.enabled||Routine.status(r,state,now)!=='due')continue;
+  if(r.id==='walk'||!r.enabled||Routine.status(r,state,now)!=='due'||beforeStart(r.time,now))continue;
   const key=`${now.date}|routine|${r.id}`;
   if(notified.has(key)||(snoozedDoses.get(key)||0)>Date.now())continue;
   notified.add(key);showRoutineReminder(r,key);return;
  }
+}
+// Android app, caregiver: keep watching for the patient's SOS while Memoraid is closed.
+let watching=null;
+function syncWatch(){
+ if(!window.MemoraidWatch)return;
+ const on=user?.role==='caregiver';if(on===watching)return;watching=on;window.MemoraidWatch.postMessage(on?'on':'off');
 }
 // ---- Phone reminders while the app is closed (Android app only) ----
 const phoneReminders=()=>window.MemoraidNativeReminders;
@@ -485,7 +559,9 @@ function phoneReminderItems(){
  const now=Med.localNow(),done=Routine.doneOn(state,now.date),taken=new Set(Med.dosesOn(state.medicines||[],now.date,now).filter(d=>d.status==='taken').map(d=>d.medicine.id+'|'+d.time));
  const routine=Routine.items(state).filter(r=>r.enabled).map(r=>({id:'r-'+r.id,title:`${Routine.KINDS[r.kind].label} reminder`,body:`${r.name} · ${clock(r.time)}`,speech:routineSpeech(r),time:r.time,days:[0,1,2,3,4,5,6],start:'',end:'',skip:done[r.id]?now.date:''}));
  const meds=(state.medicines||[]).flatMap(m=>Med.times(m).map(t=>({id:`m-${m.id}-${t}`,title:'Medicine reminder',body:`${m.name}${m.dose?' · '+m.dose:''} · ${clock(t)}`,speech:medicineSpeech(m),time:t,days:Med.days(m),start:m.startDate||'',end:m.endDate||'',skip:taken.has(m.id+'|'+t)?now.date:''})));
- return [...routine,...meds];
+ // Repeat the walk reminder every 15 minutes for an hour, until it has been done.
+ const walk=Routine.items(state).find(r=>r.id==='walk'&&r.enabled),again=walk?[15,30,45].map(extra=>{const t=Med.minutes(walk.time)+extra;return {id:'r-walk-'+extra,title:'Walk reminder',body:'Time for your 15 minute walk',speech:'It is time for your 15 minute walk.',time:`${String(Math.floor(t/60)%24).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`,days:[0,1,2,3,4,5,6],start:'',end:'',skip:walkedToday()>=15||done.walk?now.date:''};}):[];
+ return [...routine,...again,...meds];
 }
 function syncPhoneReminders(force=false){
  const n=phoneReminders();if(!n)return;
@@ -522,9 +598,9 @@ function progressScreen(){
  ${s?`<div class="stat-grid">${periodSummary(s,days).map(([icon,label,value])=>`<div class="stat"><small>${icon} ${label}</small><b>${value}</b></div>`).join('')}</div>`:''}
  ${screens.length>1?trendCard(screens[0],screens.at(-1)):''}
  ${t?`<section class="panel"><h3>Latest test: ${esc(testHeadline(t))}</h3><small>${time(t)}</small>${stats(t)}</section>`:empty('No test yet.','📊')}
- ${screens.length?`<div class="panel"><div class="panel-head"><h3>Memory score over time</h3><small>Higher is better</small></div><div class="chart" role="img" aria-label="Memory score history: ${screens.map(t=>`${date(t.at)} ${percentOf(t)} percent`).join(', ')}">${screens.slice(-14).map(t=>`<div class="chart-col"><b>${percentOf(t)}%</b><div class="chart-bar" style="height:${Math.max(4,percentOf(t))}%;background:${CATEGORY_COLORS[t.category]}"></div><small>${date(t.at)}</small></div>`).join('')}</div></div>`:''}
+ ${screens.length?`<div class="panel"><div class="panel-head"><h3>Memory score over time</h3><small>Higher is better</small></div><div class="chart" role="img" aria-label="Memory score history: ${screens.map(t=>`${date(t.at)} ${percentOf(t)} percent`).join(', ')}">${screens.slice(-14).map(t=>`<div class="chart-col"><b>${percentOf(t)}%</b><div class="chart-bar" style="height:${Math.max(4,percentOf(t))}%;background:${levelInfo(t).color}"></div><small>${date(t.at)}</small></div>`).join('')}</div></div>`:''}
  ${cognitiveHistory()}
- ${all.length?`<div class="panel"><h3>Test history</h3><div class="table-scroll"><table><thead><tr><th>Date</th><th>Score</th><th>Level</th></tr></thead><tbody>${all.slice().reverse().map(t=>is6cit(t)?`<tr><td>${time(t)}</td><td>${percentOf(t)}%</td><td>${LEVELS[t.category].label}</td></tr>`:`<tr><td>${time(t)}</td><td>${t.score}/100</td><td>Older exercise</td></tr>`).join('')}</tbody></table></div></div>`:''}
+ ${all.length?`<div class="panel"><h3>Test history</h3><div class="table-scroll"><table><thead><tr><th>Date</th><th>Score</th><th>Level</th></tr></thead><tbody>${all.slice().reverse().map(t=>is6cit(t)?`<tr><td>${time(t)}</td><td>${percentOf(t)}%</td><td>${levelInfo(t).label}</td></tr>`:`<tr><td>${time(t)}</td><td>${t.score}/100</td><td>Older exercise</td></tr>`).join('')}</tbody></table></div></div>`:''}
  <div class="notice">A screening test, not a diagnosis. Only a doctor can diagnose dementia.</div></div>`;
 }
 function mapBlock(loc){if(!loc)return `<div class="map"><div><div style="font-size:35px">📍</div><p>No location shared yet.</p><small>Share location with permission from the patient’s device.</small></div></div>`;const span=.005,bbox=`${loc.lng-span},${loc.lat-span},${loc.lng+span},${loc.lat+span}`;return `<div class="map"><iframe title="Shared location map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${loc.lat},${loc.lng}"></iframe></div><p class="location-label">${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} · accuracy ±${Math.round(loc.accuracy)} m<br>Last shared ${new Date(loc.at).toLocaleString('en-US',{timeZone:'Asia/Karachi'})}. ${Date.now()-new Date(loc.at).getTime()>120000?'This location may be out of date.':''}</p>`;}
@@ -534,11 +610,20 @@ function locationScreen(){
  const record=current(),loc=record?.location,places=record?.places||[],patient=user.role==='patient';
  return `<div class="content-narrow location-page">${heading('Location','Where you are and the places you go.')} ${patientPicker()}
  <section class="panel"><div class="panel-head"><h3>${patient?'Current location':esc(currentUser()?.name||'Patient')+'’s location'}</h3><span class="pill">${locationWatch!==null?'SHARING':loc?'LAST SHARED':'NOT SHARING'}</span></div>${mapBlock(loc)}<div class="actions">${patient?button(locationWatch!==null?'Stop sharing':'Share live location',locationWatch!==null?'stop-location':'share-location','full'):''}${loc?`<a class="btn outline full" href="${navigateLink(loc)}" target="_blank" rel="noopener">🧭 Navigate</a>`:''}${patient?button('📤 Send my location to someone','share-link','outline full'):''}</div></section>
+ ${record?`<section class="panel"><h3>Where do you want to go?</h3><form id="goto-form" class="goto-form"><input name="destination" required maxlength="60" placeholder="e.g. Jinnah Hospital" aria-label="Destination" enterkeyhint="go"><button class="btn" type="submit">Go</button></form><small>Each place you search is saved below for next time.</small><div class="form-error" role="alert"></div></section>`:''}
  ${record?`<section class="panel"><div class="panel-head"><h3>Saved places</h3>${button('+ Add place','add-place','small')}</div>${places.length?places.map(p=>`<div class="row"><span class="place-icon">${PLACE_ICONS[p.type]||'📍'}</span><div><b>${esc(p.name)}</b><small>${esc(p.address||'Saved map position')}</small></div><div class="end actions"><a class="btn small" href="${navigateLink(p)}" target="_blank" rel="noopener">Go</a><button class="text-btn" data-remove-place="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button></div></div>`).join(''):'<p class="muted">Add home, hospital, college or any place you visit.</p>'}</section>`:''}
  ${patient?`<section class="panel"><h3>Who can see my location</h3>${caregivers.length?caregivers.map(c=>`<label class="research-consent"><input type="checkbox" data-share-with="${esc(c.id)}" ${(state.hiddenFrom||[]).includes(c.id)?'':'checked'}><span>${esc(c.name)}</span></label>`).join(''):'<p class="muted">No caregiver is linked yet.</p>'+button('Link a caregiver','caregiver','outline full small')}<small>An SOS always includes your location.</small></section>`:''}</div>`;
 }
 function addPlace(){
  showModal(`<h2>Add a place</h2><form id="place-form">${field('Name','name','text','','required maxlength="60" placeholder="e.g. My home"')}<label class="field"><span>Type</span><select name="type">${Object.entries(PLACE_ICONS).map(([id,icon])=>`<option value="${id}">${icon} ${id[0].toUpperCase()+id.slice(1)}</option>`).join('')}</select></label>${field('Address (leave empty to use where you are now)','address','text','','maxlength="160"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Save place</button></form>`);
+}
+// Opens directions straight away, then remembers the destination.
+async function goTo(destination){
+ const name=destination.trim();if(!name)return;
+ const known=(current()?.places||[]).find(p=>p.name.toLowerCase()===name.toLowerCase());
+ window.open(navigateLink(known||{address:name}),'_blank','noopener');
+ if(!known){const places=[{name,type:'other',address:name},...(current()?.places||[])].slice(0,20);await api('places',{places,patient:selectedPatient},'PUT');await refresh();}
+ render();
 }
 async function savePlace(values){
  const place={name:values.name,type:values.type,address:String(values.address||'').trim()};
@@ -552,13 +637,45 @@ async function shareLink(){
  const family=emergencyContacts();
  showModal(`<h2>Send my location</h2>${family.length?family.map(row).join(''):'<p class="muted">Add family members as emergency contacts in Profile to send to them in one tap.</p>'}<div class="actions"><a class="btn outline full" href="https://wa.me/?text=${text}" target="_blank" rel="noopener">Someone else on WhatsApp</a></div>`);
 }
-function caregiverScreen(){if(user.role==='patient')return `<div class="content-narrow">${heading('Caregiver','Your care is better together.')}<div class="panel"><h3>Connect your caregiver</h3><p class="muted">Give this private code to someone you trust. When they enter it in their caregiver account, they can view your progress, medicine schedule, alerts, and shared location.</p><code class="code">${esc(user.linkCode)}</code><div class="actions">${button('Copy code','copy-code','small')}${button('Replace code','rotate-code','outline small')}</div><small style="display:block;margin-top:12px">Replacing the code prevents new connections with the old code. Existing connections stay until removed below.</small></div><div class="panel"><h3>Linked caregivers</h3>${caregivers.length?caregivers.map(c=>`<div class="row"><div class="avatar">${esc(c.name.charAt(0))}</div><div><b>${esc(c.name)}</b><small>${esc(c.phone||'No phone saved')}</small></div><div class="end actions">${c.phone?`<a class="btn outline small" href="tel:${esc(c.phone.replace(/[^+\d]/g,''))}">Call</a>`:''}<button class="text-btn" data-unlink="${c.id}">Remove</button></div></div>`).join(''):empty('No caregiver connected yet.','👥')}</div></div>`;
+// The patient's connection code as a QR picture.
+function qrCode(code){
+ if(!window.qrcode)return '';
+ const qr=window.qrcode(0,'M');qr.addData('MEMORAID:'+code);qr.make();
+ return `<div class="qr-box" role="img" aria-label="QR code for connecting a caregiver">${qr.createSvgTag({cellSize:5,margin:10,scalable:true})}</div>`;
+}
+// Reads the QR code from a photo taken with the camera.
+async function linkFromPhoto(file){
+ const source=await readImage(file,1200);
+ const image=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=source;});
+ const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+ const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(image,0,0);
+ const found=window.jsQR?.(context.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height);
+ const code=/^MEMORAID:([A-Z0-9]{12})$/i.exec(found?.data||'')?.[1];
+ if(!code)throw new Error('No Memoraid QR code found. Hold the camera steady and try again.');
+ await api('link',{code});hideModal();await refresh();render();toast('Patient connected.');
+}
+function pressureWord(v){return v.systolic>=140||v.diastolic>=90?['High','missed']:v.systolic<90||v.diastolic<60?['Low','due']:['Normal','med-ok'];}
+function vitalsScreen(){
+ const record=current(),list=[...(record?.vitals||[])].reverse(),last=list[0];
+ return `<div class="content-narrow vitals-page">${heading('Blood pressure','Write down each reading and see your record.')}${patientPicker()}
+ ${last?`<section class="panel center"><span class="eyebrow">LAST READING</span><div class="bp-big">${last.systolic}<small>/${last.diastolic}</small></div><span class="status-pill ${pressureWord(last)[1]}">${pressureWord(last)[0]}</span><p class="muted">${new Date(last.at).toLocaleString('en-US',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'})}${last.pulse?` · Pulse ${last.pulse}`:''}</p></section>`:''}
+ ${record?`<section class="panel"><h3>New reading</h3><form id="vitals-form"><div class="form-grid two">${field('Upper number','systolic','number','','required min="60" max="260" inputmode="numeric" placeholder="120"')}${field('Lower number','diastolic','number','','required min="30" max="180" inputmode="numeric" placeholder="80"')}</div>${field('Pulse (optional)','pulse','number','','min="30" max="220" inputmode="numeric" placeholder="72"')}${field('Note (optional)','note','text','','maxlength="200" placeholder="e.g. after breakfast"')}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Save reading</button></form></section>
+ <section class="panel"><h3>My record</h3>${list.length?`<div class="table-scroll"><table><thead><tr><th>Date</th><th>Pressure</th><th>Pulse</th><th></th></tr></thead><tbody>${list.slice(0,30).map(v=>`<tr><td>${date(v.at)}</td><td><b>${v.systolic}/${v.diastolic}</b> ${pressureWord(v)[0]}</td><td>${v.pulse||'–'}</td><td><button class="text-btn" data-remove-vital="${v.id}" aria-label="Remove reading">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">Your readings will appear here.</p>'}</section>`:''}
+ <div class="notice">Normal is usually about 120/80. If it is 180/110 or higher, or you feel unwell, contact a doctor straight away.</div></div>`;
+}
+function journalScreen(){
+ const notes=[...(state.notes||[])].reverse();
+ return `<div class="content-narrow journal-page">${heading('Journal & Notes','Write what you want to remember. Only you can see it.')}
+ <section class="panel"><form id="note-form"><label class="field"><span>New note</span><textarea name="text" id="note-text" rows="4" maxlength="2000" required placeholder="Today I…"></textarea></label>${canListen()?'<button type="button" class="btn outline full mic-btn" data-action="speak-answer">🎤 Speak my note</button>':''}<div class="form-error" role="alert"></div><button class="btn full" type="submit">Save note</button></form></section>
+ ${notes.length?notes.map(n=>`<article class="panel note"><small>${new Date(n.at).toLocaleString('en-US',{timeZone:'Asia/Karachi',dateStyle:'medium',timeStyle:'short'})}</small><p>${esc(n.text)}</p><div class="actions"><button class="text-btn" data-say="${esc(n.text)}">🔊 Read</button><button class="text-btn" data-remove-note="${n.id}">Remove</button></div></article>`).join(''):empty('No notes yet.','📝')}</div>`;
+}
+function caregiverScreen(){if(user.role==='patient')return `<div class="content-narrow">${heading('Caregiver','Your care is better together.')}<div class="panel"><h3>Connect your caregiver</h3><p class="muted">Give this private code to someone you trust. When they enter it in their caregiver account, they can view your progress, medicine schedule, alerts, and shared location.</p>${qrCode(user.linkCode)}<p class="center muted">Your caregiver can scan this, or type the code:</p><code class="code">${esc(user.linkCode)}</code><div class="actions">${button('Copy code','copy-code','small')}${button('Replace code','rotate-code','outline small')}</div><small style="display:block;margin-top:12px">Replacing the code prevents new connections with the old code. Existing connections stay until removed below.</small></div><div class="panel"><h3>Linked caregivers</h3>${caregivers.length?caregivers.map(c=>`<div class="row"><div class="avatar">${esc(c.name.charAt(0))}</div><div><b>${esc(c.name)}</b><small>${esc(c.phone||'No phone saved')}</small></div><div class="end actions">${c.phone?`<a class="btn outline small" href="tel:${esc(c.phone.replace(/[^+\d]/g,''))}">Call</a>`:''}<button class="text-btn" data-unlink="${c.id}">Remove</button></div></div>`).join(''):empty('No caregiver connected yet.','👥')}</div></div>`;
  const p=patients.find(x=>x.user.id===selectedPatient),s=p?.state,t=s?.tests.at(-1),completed=(s?.activities[day()]||[]).length,taken=s?.medicines.filter(m=>m.taken.includes(day())).length||0;
- return `<div class="content-narrow">${heading('Caregiver Dashboard','An everyday overview of your loved one.',patients.length?button('+ Link patient','link-patient','small'):'')}${patientPicker()}${p?`<div class="panel"><div class="row" style="padding-top:0">${photoPicker(p.user.name,s.photoId)}<div><h3>${esc(p.user.name)}</h3><small>Age ${p.user.age} · ${t?(is6cit(t)?`Latest 6CIT screening ${t.errorScore}/28 · ${t.label}`:'Latest exercise score '+t.score+'%'):'No screening yet'}</small></div></div><div class="row"><div class="badge-icon">🗓️</div><div><b>Today's Activity</b><small>${completed}/4 completed</small></div></div><div class="row"><div class="badge-icon">💊</div><div><b>Medicine Taken</b><small>${taken}/${s.medicines.length} done</small></div></div><h3 style="margin-top:24px">Live Location</h3>${mapBlock(s.location)}${button('Track Live Location','location','outline full')}<div class="actions" style="margin-top:18px">${p.user.phone?`<a class="btn" href="tel:${esc(p.user.phone.replace(/[^+\d]/g,''))}">Call Patient</a><a class="btn outline" href="sms:${esc(p.user.phone.replace(/[^+\d]/g,''))}">Message</a>`:'<small>Ask the patient to add their phone in Profile.</small>'}</div></div><div class="panel"><h3>Patient alerts</h3>${s.alerts.length?s.alerts.slice().reverse().map(a=>alertRow(a,p.user.id)).join(''):empty('No alerts to show.','🔔')}</div><button class="text-btn" data-unlink="${p.user.id}">Disconnect this patient</button>`:`<div class="panel">${empty('Link a patient using the private code in their Caregiver screen.','👥')}${button('Link a patient','link-patient','full')}</div>`}<small style="display:block;margin-top:20px">Refreshes every 15 seconds while the app is open. Alerts are delivered inside Memoraid; SMS and background push are not connected.</small></div>`;
+ return `<div class="content-narrow">${heading('Caregiver Dashboard','An everyday overview of your loved one.',patients.length?button('+ Link patient','link-patient','small'):'')}${patientPicker()}${p?`<div class="panel"><div class="row" style="padding-top:0">${photoPicker(p.user.name,s.photoId)}<div><h3>${esc(p.user.name)}</h3><small>Age ${p.user.age} · ${t?(is6cit(t)?`Latest memory test ${percentOf(t)}% · ${levelInfo(t).label}`:'Latest exercise score '+t.score+'%'):'No screening yet'}</small></div></div><div class="row"><div class="badge-icon">🗓️</div><div><b>Today's Activity</b><small>${completed}/4 completed</small></div></div><div class="row"><div class="badge-icon">💊</div><div><b>Medicine Taken</b><small>${taken}/${s.medicines.length} done</small></div></div><h3 style="margin-top:24px">Live Location</h3>${mapBlock(s.location)}${button('Track Live Location','location','outline full')}<div class="actions" style="margin-top:18px">${p.user.phone?`<a class="btn" href="tel:${esc(p.user.phone.replace(/[^+\d]/g,''))}">Call Patient</a><a class="btn outline" href="sms:${esc(p.user.phone.replace(/[^+\d]/g,''))}">Message</a>`:'<small>Ask the patient to add their phone in Profile.</small>'}</div></div><div class="panel"><h3>Patient alerts</h3>${s.alerts.length?s.alerts.slice().reverse().map(a=>alertRow(a,p.user.id)).join(''):empty('No alerts to show.','🔔')}</div><button class="text-btn" data-unlink="${p.user.id}">Disconnect this patient</button>`:`<div class="panel">${empty('Link a patient using the private code in their Caregiver screen.','👥')}${button('Link a patient','link-patient','full')}</div>`}<small style="display:block;margin-top:20px">Refreshes every 15 seconds while the app is open. Alerts are delivered inside Memoraid; SMS and background push are not connected.</small></div>`;
 }
 function alertRow(a,id){return `<div class="alert ${a.acknowledged?'ack':''}"><b>${esc(a.message)}</b><p style="margin:4px 0 8px">${new Date(a.at).toLocaleString('en-US',{timeZone:'Asia/Karachi'})}</p>${a.location?`<a href="https://www.google.com/maps/search/?api=1&query=${a.location.lat},${a.location.lng}" target="_blank" rel="noopener">View location ↗</a> `:''}${a.acknowledged?'<span class="pill">Acknowledged</span>':user.role==='caregiver'?`<button class="btn small" data-ack="${a.id}" data-patient="${id}">Acknowledge</button>`:a.info?'<small>Shared with your caregiver</small>':'<small>Awaiting caregiver acknowledgment</small>'}</div>`;}
 let editingProfile=false;
-const APP_VERSION='1.3.0';
+const APP_VERSION='1.4.0';
 const telButton=(number,label='Call')=>number?`<a class="btn outline small end" href="tel:${esc(String(number).replace(/[^+\d]/g,''))}">📞 ${label}</a>`:'';
 const detail=(label,value)=>`<div class="detail"><small>${label}</small><b>${value?esc(value):'<span class="muted">Not added</span>'}</b></div>`;
 function emergencyContacts(){
@@ -629,7 +746,7 @@ function gameMarkup(){
 }
 function render(){
  if(!user){$('#app').innerHTML=authContent();return;}
- const components={home,'test-intro':testIntroScreen,stage:stageScreen,test:testScreen,result:resultScreen,activities:activityScreen,medicine:medicineScreen,reminders:remindersScreen,progress:progressScreen,location:locationScreen,caregiver:caregiverScreen,profile:profileScreen,settings:settingsScreen,games:gamesScreen,books:booksScreen,music:musicScreen};
+ const components={home,vitals:vitalsScreen,journal:journalScreen,'test-intro':testIntroScreen,stage:stageScreen,test:testScreen,result:resultScreen,activities:activityScreen,medicine:medicineScreen,reminders:remindersScreen,progress:progressScreen,location:locationScreen,caregiver:caregiverScreen,profile:profileScreen,settings:settingsScreen,games:gamesScreen,books:booksScreen,music:musicScreen};
  const content=view==='analyzing'?`<div class="content-narrow"><div class="panel center" style="padding:90px 25px"><h2>Analyzing Your Results</h2><p class="muted">Please wait…</p><div class="spinner" style="margin:30px auto"></div><small>Calculating your exercise scores</small></div></div>`:(components[view]||home)();
  $('#app').innerHTML=shell(content);
 }
@@ -695,11 +812,17 @@ async function shareLocation(){
 }
 async function enableNotifications(){if(!('Notification' in window))return toast('System notifications are unavailable. In-app reminders still work.');const permission=await Notification.requestPermission();state.settings.notifications=permission==='granted';await api('settings',state.settings,'PATCH');toast(permission==='granted'?'Notifications enabled while the app is open.':'Notification permission was not granted.');if(view==='settings')render();}
 function menuModal(){
- const unread=(user.role==='patient'?state.alerts.filter(a=>!a.info):patients.flatMap(p=>p.state.alerts)).filter(a=>!a.acknowledged).length;
+ const unread=unreadCount();
  const item=(attr,icon,label,extra='')=>`<button class="menu-item" ${attr}><span aria-hidden="true">${icon}</span>${label}${extra}</button>`;
  showModal(`<h2>Menu</h2><nav class="menu-list">${item('data-action="alerts"','🔔','Notifications',unread?`<b class="menu-count">${unread}</b>`:'')}${item('data-nav="profile"','♙','Profile')}${item('data-nav="settings"','⚙','Settings')}${navItems().filter(v=>v!=='home'&&v!=='test').map(v=>item(`data-nav="${v}"`,icons[v],screens[v])).join('')}${user.role==='patient'?item('data-nav="stage"','🩺','Dementia stage check')+item('data-action="sos"','🆘','Emergency SOS'):''}${item('data-action="logout"','⎋','Log out')}</nav>`);
 }
-function alertsModal(){const alerts=user.role==='patient'?state.alerts.map(a=>({...a,patient:user.id})):patients.flatMap(p=>p.state.alerts.map(a=>({...a,patient:p.user.id})));showModal(`<h2>Alerts</h2>${alerts.length?alerts.sort((a,b)=>b.at.localeCompare(a.at)).map(a=>alertRow(a,a.patient)).join(''):empty('No alerts to show.','🔔')}`);}
+// Notifications count as read once the list has been opened on this device.
+const seenKey=()=>'memoraid.seenAlerts.'+user.id;
+function seenAlerts(){try{return new Set(JSON.parse(localStorage.getItem(seenKey())||'[]'));}catch{return new Set();}}
+const myAlerts=()=>user.role==='patient'?state.alerts.map(a=>({...a,patient:user.id})):patients.flatMap(p=>p.state.alerts.map(a=>({...a,patient:p.user.id})));
+function unreadCount(){const seen=seenAlerts();return myAlerts().filter(a=>!a.info&&!a.acknowledged&&!seen.has(a.id)).length;}
+function markAlertsSeen(){localStorage.setItem(seenKey(),JSON.stringify(myAlerts().map(a=>a.id).slice(-300)));}
+function alertsModal(){const alerts=myAlerts();markAlertsSeen();render();showModal(`<h2>Alerts</h2>${alerts.length?alerts.sort((a,b)=>b.at.localeCompare(a.at)).map(a=>alertRow(a,a.patient)).join(''):empty('No alerts to show.','🔔')}`);}
 const gameIcons=['🍎','🏠','📖','🌳','🌙','⭐','🌸','🐦','🐱','☕','🚲','⚽','🎈','🍌','🕌','🌻','🐟','🚗','🎵','🍉','🧸','⏰','☂️','🍇'];
 const oddPairs=[['🌻','🌼','flower'],['🍎','🍅','red fruit'],['🐟','🐠','fish'],['🌙','⭐','night sky shape'],['🚗','🚕','car'],['☕','🍵','cup'],['🐤','🐦','bird'],['🍊','🍋','fruit'],['🌳','🌲','tree'],['🏠','🏡','house']];
 const recallWords=[['Apple','🍎'],['River','🏞️'],['Chair','🪑'],['Flower','🌸'],['Window','🪟'],['Garden','🌳'],['Table','🍽️'],['Bread','🍞'],['Clock','⏰'],['Bird','🐦'],['Moon','🌙'],['Book','📖'],['Cat','🐱'],['Tea','☕'],['Key','🔑'],['Shoe','👞']];
@@ -773,17 +896,19 @@ function gameInstructions(){
   count:q?`How many ${q.name} can you count?`:''}[game]||'';
 }
 async function action(name){switch(name){
+ case 'continue-after-verify':await continueAfterVerify(true);break;
  case 'forgot':case 'login':case 'roles':case 'register':case 'verify-request':view=name;render();break;
  case 'open-books':selectedBook=null;go('books');break;
  case 'open-music':go('music');break;
  case 'log-walk':logWalk();break;
+ case 'start-walk':startWalk();break;
+ case 'stop-walk':await stopWalk();break;
  case 'close-book':stopReading();selectedBook=null;render();window.scrollTo(0,0);break;
  case 'read-aloud':readerReading=true;render();readPage();break;
  case 'stop-reading':stopReading();render();break;
  case 'text-size':readerSize=(readerSize+1)%READER_SIZES.length;render();break;
  case 'voice-speed':voiceSpeedIndex=(voiceSpeedIndex+1)%VOICE_SPEEDS.length;speechRate=VOICE_SPEEDS[voiceSpeedIndex][1];if(readerReading)readPage();render();break;
  case 'download-book':downloadBook();break;
- case 'finish-music':if(!(state.activities[day()]||[]).includes('music'))await api('activity',{id:'music'});await refresh();toast('Music activity saved for today.');go('activities');break;
  case 'finish-reading':if(!(state.activities[day()]||[]).includes('read'))await api('activity',{id:'read'});await refresh();stopReading();selectedBook=null;render();toast('Reading saved for today.');break;
  case 'pause-music':calmingAudio.pause();musicPlaying=false;render();break;
  case 'close-modal':hideModal();break;
@@ -812,7 +937,7 @@ async function action(name){switch(name){
  case 'photo-menu':photoMenu();break;
  case 'remove-photo':hideModal();await api('photo',{imageId:'',patient:selectedPatient},'PUT');await refresh();render();toast('Photo removed.');break;
  case 'med-review':await api('medicine/review',{patient:selectedPatient});await refresh();render();toast('Review recorded.');break;
- case 'link-patient':showModal(`<h2>Link a patient</h2><p class="muted">Ask the patient for the private code in their Caregiver screen.</p><form id="link-form">${field('Patient Code','code','text','','required maxlength="12" minlength="12" autocapitalize="characters"')}<div class="form-error" role="alert"></div><button class="btn full">Connect patient</button></form>`);break;
+ case 'link-patient':showModal(`<h2>Link a patient</h2><p class="muted">Open the Caregiver screen on the patient’s phone.</p><label class="btn full file-btn">📷 Scan their QR code<input type="file" accept="image/*" capture="environment" data-qr-file hidden></label><div class="form-error" id="qr-error" role="alert"></div><p class="center muted">or type the code</p><form id="link-form">${field('Patient Code','code','text','','required maxlength="12" minlength="12" autocapitalize="characters"')}<div class="form-error" role="alert"></div><button class="btn full">Connect patient</button></form>`);break;
  case 'copy-code':try{await navigator.clipboard.writeText(user.linkCode);toast('Code copied. Share it only with a trusted caregiver.');}catch{toast('Copy the code displayed above.');}break;
  case 'rotate-code':user=(await api('rotate-code',{})).user;render();toast('A new connection code is ready.');break;
  case 'sos':sosModal();break;
@@ -820,8 +945,8 @@ async function action(name){switch(name){
  case 'share-location':await shareLocation();break;
  case 'stop-location':await stopLocation();await refresh();render();break;
  case 'enable-notifications':await enableNotifications();break;
- case 'export-report':if(window.MemoraidExport){const record=current();window.MemoraidExport.postMessage(JSON.stringify({name:currentUser()?.name,generated:date(new Date(),{year:'numeric',month:'long',day:'numeric'}),period:tabPeriod,summary:periodSummary(record,{Daily:1,Weekly:7,Monthly:30}[tabPeriod]).map(([,label,value])=>[label,String(value)]),tests:(record?.tests||[]).slice().reverse().map(t=>[date(t.at,{year:'numeric',month:'short',day:'numeric'}),is6cit(t)?`${percentOf(t)}% (6CIT ${t.errorScore}/28)`:`${t.score}/100`,is6cit(t)?LEVELS[t.category].label:'Older exercise'])}));}else window.print();break;
- case 'logout':if(phoneReminders()){lastPhoneSync='';phoneReminders().send('sync',{enabled:false,items:[]});}stopMelody();stopReading();lastStageResult=null;lastResult=null;clearInterval(stepTimer);calmingAudio.pause();musicPlaying=false;activeTrack='';await stopLocation();await api('logout',{});clearTimeout(reactionTimer);clearTimeout(gameTimer);hideModal();user=null;state=null;view='login';render();break;
+ case 'export-report':if(window.MemoraidExport){const record=current();window.MemoraidExport.postMessage(JSON.stringify({name:currentUser()?.name,generated:date(new Date(),{year:'numeric',month:'long',day:'numeric'}),period:tabPeriod,summary:periodSummary(record,{Daily:1,Weekly:7,Monthly:30}[tabPeriod]).map(([,label,value])=>[label,String(value)]),tests:(record?.tests||[]).slice().reverse().map(t=>[date(t.at,{year:'numeric',month:'short',day:'numeric'}),is6cit(t)?`${percentOf(t)}% (${pointsOf(t)} of 28)`:`${t.score}/100`,is6cit(t)?levelInfo(t).label:'Older exercise'])}));}else window.print();break;
+ case 'logout':watching=false;window.MemoraidWatch?.postMessage('off');if(phoneReminders()){lastPhoneSync='';phoneReminders().send('sync',{enabled:false,items:[]});}stopMelody();stopReading();lastStageResult=null;lastResult=null;clearInterval(stepTimer);calmingAudio.pause();musicPlaying=false;activeTrack='';await stopLocation();await api('logout',{});clearTimeout(reactionTimer);clearTimeout(gameTimer);hideModal();user=null;state=null;view='login';render();break;
  case 'hide-game':gameData.hidden=true;render();speakGame();break;
  case 'next-level':gameLevels[game]=Math.min(MAX_LEVEL,gameData.level+1);startGame(game);break;
  case 'toggle-game-voice':gameVoiceMuted=!gameVoiceMuted;if(gameVoiceMuted)stopSpeaking();else speakGame();render();break;
@@ -855,6 +980,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.removeRoutine!==undefined){b.closest('[data-routine-row]').remove();return;}
  if(b.dataset.editContact){contactForm(b.dataset.editContact);return;}
  if(b.dataset.removeContact){hideModal();await saveContacts(emergencyContacts().filter(c=>c.id!==b.dataset.removeContact));toast('Contact removed.');return;}
+ if(b.dataset.removeVital){await api('vitals',{id:b.dataset.removeVital,patient:selectedPatient},'DELETE');await refresh();render();return;}
+ if(b.dataset.removeNote){if(!confirm('Remove this note?'))return;await api('notes',{id:b.dataset.removeNote},'DELETE');await refresh();render();return;}
  if(b.dataset.removePlace){await api('places',{places:(current()?.places||[]).filter(p=>p.id!==b.dataset.removePlace),patient:selectedPatient},'PUT');await refresh();render();return;}
  if(b.dataset.medTab){medTab=b.dataset.medTab;render();return;}
  if(b.dataset.editMedicine){const m=current()?.medicines.find(x=>x.id===b.dataset.editMedicine);if(m)addMedicine(m);return;}
@@ -882,12 +1009,18 @@ document.addEventListener('submit',async e=>{e.preventDefault();const form=e.tar
  if(['register-form','profile-form','doctor-form','contact-form'].includes(form.id)){for(const input of form.querySelectorAll('[data-contact]')){try{values[input.name]=validateContact(input);values[input.name+'Country']=form.elements.namedItem(input.name+'Country').value;}catch(err){input.focus();throw err;}}}
  if(form.id==='verification-form'){const result=await api('resend-verification',{email:values.email});verificationEmail=values.email;verificationDelivery=result.delivery;verificationError='';view='verify-sent';render();toast(result.message);}
  if(form.id==='forgot-form'){const result=await api('forgot-password',{email:values.email});resetDelivery=result.delivery;view='reset-sent';render();}
- if(form.id==='reset-form'){if(values.password!==values.confirm)throw new Error('Passwords do not match.');await api('reset-password',{token:resetToken,password:values.password});resetToken='';user=null;stopLocation(false);view='login';render();toast('Password updated. Log in with your new password.');}
- if(form.id==='login-form'||form.id==='register-form'){const isRegister=form.id==='register-form';const result=await api(isRegister?'register':'login',isRegister?{...values,role}:values);if(result.verificationRequired){verificationEmail=values.email;verificationDelivery=result.delivery;verificationError='';user=null;view='verify-sent';render();}else{user=result.user;await refresh();view=user.role==='patient'?(state.tests.length?'home':'test-intro'):'caregiver';render();}}
+ if(form.id==='reset-form'){checkNewPassword(values.password,values.confirm);await api('reset-password',{token:resetToken,password:values.password});resetToken='';user=null;stopLocation(false);view='login';render();toast('Password updated. Log in with your new password.');}
+ if(form.id==='login-form'||form.id==='register-form'){const isRegister=form.id==='register-form';if(isRegister){checkNewPassword(values.password,values.confirm);if(role==='patient')checkNewPassword(values.caregiverPassword,values.caregiverConfirm,'Caregiver: ');}
+  const registration=isRegister?{name:values.name,email:values.email,password:values.password,role,age:values.age,gender:values.gender,phone:values.phone,phoneCountry:values.phoneCountry,...(role==='patient'?{caregiver:{name:values.caregiverName,email:values.caregiverEmail.trim().toLowerCase(),phone:values.caregiverPhone,phoneCountry:values.caregiverPhoneCountry,password:values.caregiverPassword}}:{})}:values;
+  const result=await api(isRegister?'register':'login',isRegister?registration:values);
+  pendingLogin=result.verificationRequired?{email:values.email,password:values.password}:null;caregiverToConfirm=result.caregiver?.isNew?result.caregiver.email:'';if(result.verificationRequired){verificationEmail=values.email;verificationDelivery=result.delivery;verificationError='';user=null;view='verify-sent';render();}else{user=result.user;await refresh();view=user.role==='patient'?(state.tests.length?'home':'test-intro'):'caregiver';render();}}
  if(form.id==='profile-form'){user=(await api('profile',values,'PATCH')).user;editingProfile=false;await refresh();render();window.scrollTo(0,0);toast('Profile saved.');}
- if(form.id==='password-form'){if(values.password!==values.confirm)throw new Error('The new passwords do not match.');await api('change-password',{current:values.current,password:values.password});hideModal();toast('Password changed.');}
+ if(form.id==='password-form'){checkNewPassword(values.password,values.confirm);await api('change-password',{current:values.current,password:values.password});hideModal();toast('Password changed.');}
  if(form.id==='place-form'){await savePlace(values);}
+ if(form.id==='goto-form'){await goTo(values.destination);}
  if(form.id==='contact-form'){const entry={id:values.id,name:values.name,relation:values.relation,phone:values.emergency,phoneCountry:values.emergencyCountry},list=emergencyContacts(),at=list.findIndex(c=>c.id===values.id);if(at>=0)list.splice(at,1,entry);else list.push(entry);await saveContacts(list);hideModal();toast('Contact saved.');}
+ if(form.id==='vitals-form'){await api('vitals',{...values,patient:selectedPatient});const bp=Routine.items(current()||state).find(isPressure);if(user.role==='patient'&&bp&&!Routine.doneOn(state,Med.localNow().date)[bp.id]&&Routine.open(bp,state))await api('routine/done',{id:bp.id});await refresh();render();window.scrollTo(0,0);toast('Reading saved.');}
+ if(form.id==='note-form'){await api('notes',{text:values.text});await refresh();render();toast('Note saved.');}
  if(form.id==='walk-form'){await api('walk',{minutes:Number(values.minutes),time:values.time});hideModal();await refresh();render();toast('Walking time saved.');}
  if(form.id==='stage-form'){const r=await api('stage-check',{sex:values.sex,age:Number(values.age),mmse:Number(values.mmse),documented:form.querySelector('[name="documented"]').checked});lastStageResult=r.result;await refresh();render();window.scrollTo(0,0);}
  if(form.id==='medicine-form'){const data={...values,days:[...form.querySelectorAll('[name="day"]:checked')].map(x=>Number(x.value)),imageId:medPhotoId,patient:selectedPatient};delete data.day;await api('medicine',data,values.id?'PUT':'POST');hideModal();await refresh();render();toast(values.id?'Medicine updated.':'Reminder saved.');}
@@ -898,13 +1031,38 @@ document.addEventListener('submit',async e=>{e.preventDefault();const form=e.tar
  if(form.id==='link-form'){await api('link',values);hideModal();await refresh();render();toast('Patient connected.');}
  if(form.id==='game-form'){const words=values.answer.trim().toLowerCase().split(/[\s,;]+/);if(game==='sequence'){if(words.join('')===gameData.sequence.join(''))win('You remembered the complete sequence.');else if(!loseTry())error.textContent=`Not quite. ${gameData.tries} tries left.`;}else{const n=gameData.words.filter(w=>words.includes(w.toLowerCase())).length;if(n===gameData.words.length)win(`You remembered all ${n===3?'three':n} words.`);else if(!loseTry())error.textContent=`You remembered ${n} of ${gameData.words.length} words. ${gameData.tries} tries left.`;}}
  }catch(err){if(err.verificationRequired){verificationEmail=values.email;verificationDelivery=err.delivery;verificationError='';user=null;view='verify-sent';render();}else if(error)error.textContent=err.message;else toast(err.message);}finally{submit.disabled=false;}});
-document.addEventListener('change',async e=>{try{if(e.target.id==='voice-on'){await saveVoice(e.target.checked);render();toast(e.target.checked?'Voice is on.':'Voice is off.');return;}if(e.target.dataset.shareWith){await api('location/share',{caregivers:[...document.querySelectorAll('[data-share-with]:checked')].map(x=>x.dataset.shareWith)},'PUT');await refresh();toast('Saved.');return;}if(e.target.id==='phone-reminders'){localStorage.setItem('memoraid.phoneReminders',e.target.checked?'on':'off');if(e.target.checked)phoneReminders()?.send('enable');syncPhoneReminders(true);toast(e.target.checked?'Phone reminders turned on.':'Phone reminders turned off.');render();return;}if(e.target.matches('[data-patient-photo]')){const file=e.target.files?.[0];if(!file)return;if($('#modal').open)hideModal();toast('Uploading photo…');const imageId=await uploadImage(await readImage(file,480));await api('photo',{imageId,patient:selectedPatient},'PUT');await refresh();render();toast('Photo saved.');return;}if(e.target.id==='medicine-photo'){const box=$('#medicine-photo-preview');box.textContent='Uploading photo…';try{medPhotoId=await uploadImage(await readImage(e.target.files?.[0],480));box.innerHTML=medImg(medPhotoId,'Medicine photo','med-photo large');}catch(err){box.textContent=err.message;}return;}if(e.target.matches('[data-prescription-file]')){prescriptionData=await readImage(e.target.files?.[0],1400);prescriptionPreview=prescriptionData;render();return;}if(e.target.id==='voice-setting'){state.settings={...state.settings,voiceReminders:e.target.checked};await api('settings',state.settings,'PATCH');toast(e.target.checked?'Spoken reminders on.':'Spoken reminders off.');return;}if(e.target.matches('[data-phone-country]')){updatePhoneHint(e.target);return;}if(e.target.id==='patient-picker'){selectedPatient=e.target.value;render();}if(['notification-setting','text-setting'].includes(e.target.id)){if(e.target.id==='notification-setting'&&e.target.checked){await enableNotifications();return;}state.settings={notifications:$('#notification-setting').checked,largeText:$('#text-setting').checked,language:'en',voiceReminders:state.settings.voiceReminders!==false,voice:voiceOn()};await api('settings',state.settings,'PATCH');await refresh();render();}}catch(err){toast(err.message);}});
+document.addEventListener('change',async e=>{try{if(e.target.id==='voice-on'){await saveVoice(e.target.checked);render();toast(e.target.checked?'Voice is on.':'Voice is off.');return;}if(e.target.matches('[data-qr-file]')){const file=e.target.files?.[0];if(!file)return;try{await linkFromPhoto(file);}catch(err){const box=$('#qr-error');if(box)box.textContent=err.message;else toast(err.message);}return;}if(e.target.dataset.shareWith){await api('location/share',{caregivers:[...document.querySelectorAll('[data-share-with]:checked')].map(x=>x.dataset.shareWith)},'PUT');await refresh();toast('Saved.');return;}if(e.target.id==='phone-reminders'){localStorage.setItem('memoraid.phoneReminders',e.target.checked?'on':'off');if(e.target.checked)phoneReminders()?.send('enable');syncPhoneReminders(true);toast(e.target.checked?'Phone reminders turned on.':'Phone reminders turned off.');render();return;}if(e.target.matches('[data-patient-photo]')){const file=e.target.files?.[0];if(!file)return;if($('#modal').open)hideModal();toast('Uploading photo…');const imageId=await uploadImage(await readImage(file,480));await api('photo',{imageId,patient:selectedPatient},'PUT');await refresh();render();toast('Photo saved.');return;}if(e.target.id==='medicine-photo'){const box=$('#medicine-photo-preview');box.textContent='Uploading photo…';try{medPhotoId=await uploadImage(await readImage(e.target.files?.[0],480));box.innerHTML=medImg(medPhotoId,'Medicine photo','med-photo large');}catch(err){box.textContent=err.message;}return;}if(e.target.matches('[data-prescription-file]')){prescriptionData=await readImage(e.target.files?.[0],1400);prescriptionPreview=prescriptionData;render();return;}if(e.target.id==='voice-setting'){state.settings={...state.settings,voiceReminders:e.target.checked};await api('settings',state.settings,'PATCH');toast(e.target.checked?'Spoken reminders on.':'Spoken reminders off.');return;}if(e.target.matches('[data-phone-country]')){updatePhoneHint(e.target);return;}if(e.target.id==='patient-picker'){selectedPatient=e.target.value;render();}if(['notification-setting','text-setting'].includes(e.target.id)){if(e.target.id==='notification-setting'&&e.target.checked){await enableNotifications();return;}state.settings={notifications:$('#notification-setting').checked,largeText:$('#text-setting').checked,language:'en',voiceReminders:state.settings.voiceReminders!==false,voice:voiceOn()};await api('settings',state.settings,'PATCH');await refresh();render();}}catch(err){toast(err.message);}});
 function startHold(e){if(e.target.id!=='sos-hold'||e.target.disabled)return;e.preventDefault();e.target.classList.add('holding');clearTimeout(holdingTimer);holdingTimer=setTimeout(()=>sendSOS().catch(err=>toast(err.message)),2000);}
 function endHold(){clearTimeout(holdingTimer);$('#sos-hold')?.classList.remove('holding');}
 document.addEventListener('pointerdown',startHold);document.addEventListener('pointerup',endHold);document.addEventListener('pointercancel',endHold);document.addEventListener('pointerleave',e=>{if(e.target.id==='sos-hold')endHold();},true);
 document.addEventListener('keydown',e=>{if(e.target.id==='sos-hold'&&[' ','Enter'].includes(e.key)&&!e.repeat)startHold(e);});document.addEventListener('keyup',e=>{if(e.target.id==='sos-hold')endHold();});$('#modal').addEventListener('close',endHold);
-const notified=new Set();
-async function tick(){if(!user||document.hidden)return;try{await refresh();if(['home','caregiver','progress','location','reminders'].includes(view)&&!$('#modal').open)render();const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());checkMedicineReminders();checkRoutineReminders();if(user.role==='caregiver')for(const p of patients)for(const a of p.state.alerts){if(a.acknowledged||notified.has(a.id))continue;notified.add(a.id);toast(a.message);if(state.settings.notifications&&'Notification'in window&&Notification.permission==='granted')new Notification('Memoraid caregiver alert',{body:a.message,icon:'/memoraid-mark-192.png'});}}catch(err){console.warn(err.message);}}
+const notified=new Set(),urgentShown=new Set();
+let ticking=false;
+// A patient's SOS (or a worrying test result) fills the caregiver's screen with sound and vibration.
+function checkUrgentAlerts(){
+ if(user?.role!=='caregiver'||$('#sos-urgent'))return;
+ const dayAgo=Date.now()-86400000;
+ for(const p of patients)for(const a of [...p.state.alerts].reverse()){
+  if(a.acknowledged||!['sos','screening'].includes(a.type)||urgentShown.has(a.id)||new Date(a.at).getTime()<dayAgo)continue;
+  urgentShown.add(a.id);
+  const sos=a.type==='sos',spot=a.location||p.state.location,phone=(p.user.phone||'').replace(/[^+\d]/g,'');
+  if($('#modal').open)hideModal();
+  showModal(`<div class="urgent ${sos?'sos':''}" id="sos-urgent" role="alert"><div class="urgent-icon">${sos?'🆘':'⚠️'}</div><h2>${sos?esc(p.user.name)+' needs help':'Memory test alert'}</h2><p>${esc(a.message)}</p><p class="muted">${new Date(a.at).toLocaleString('en-US',{timeZone:'Asia/Karachi'})}</p><div class="actions column">${phone?`<a class="btn full" href="tel:${esc(phone)}">📞 Call ${esc(p.user.name)}</a>`:''}${sos&&spot?`<a class="btn outline full" href="https://www.google.com/maps/dir/?api=1&destination=${spot.lat},${spot.lng}" target="_blank" rel="noopener">📍 Go to their location</a>`:''}<button class="btn outline full" data-ack="${a.id}" data-patient="${p.user.id}">✓ I have seen this</button></div></div>`);
+  if(sos){playAlarm();navigator.vibrate?.([500,200,500,200,500]);say(`${p.user.name} needs help.`);}
+  return;
+ }
+}
+async function tick(){if(!user||document.hidden||ticking)return;ticking=true;try{await refresh();checkUrgentAlerts();if(['home','caregiver','progress','location','reminders'].includes(view)&&!$('#modal').open)render();const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());checkMedicineReminders();checkRoutineReminders();if(user.role==='caregiver')for(const p of patients)for(const a of p.state.alerts){if(a.acknowledged||notified.has(a.id))continue;notified.add(a.id);toast(a.message);if(state.settings.notifications&&'Notification'in window&&Notification.permission==='granted')new Notification('Memoraid caregiver alert',{body:a.message,icon:'/memoraid-mark-192.png'});}}catch(err){console.warn(err.message);}finally{ticking=false;}}
+// Caregivers check every 5 seconds, so an SOS shows almost at once.
+setInterval(()=>{if(user?.role==='caregiver')tick();},5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
+// The email link may be opened on a different device; this phone can then sign in without retyping.
+async function continueAfterVerify(tell=false){
+ if(!pendingLogin||user)return;
+ try{const result=await api('login',pendingLogin);if(result.verificationRequired)throw Object.assign(new Error(),{verificationRequired:true});user=result.user;pendingLogin=null;await refresh();view=user.role==='patient'?(state.tests.length?'home':'test-intro'):'caregiver';render();toast('Welcome to Memoraid.');}
+ catch(err){if(tell)toast(err.verificationRequired?'Not confirmed yet. Open the link in your email first.':err.message);}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view==='verify-sent')continueAfterVerify();});
 function openResetLink(){if(!location.hash.startsWith('#reset='))return false;resetToken=location.hash.slice(7);history.replaceState(null,'',location.pathname);user=null;view='reset';render();return true;}
 function openVerificationLink(){if(!location.hash.startsWith('#verify='))return false;const token=location.hash.slice(8);history.replaceState(null,'',location.pathname);stopLocation(false);user=null;view='verifying';render();void (async()=>{try{user=(await api('verify-email',{token})).user;await refresh();if(user.role==='patient')await startTest();else{view='caregiver';render();}toast('Email verified. Welcome to Memoraid.');}catch(err){user=null;verificationError=err.message;view='verify-error';render();}})();return true;}
 function openAuthLink(){return openResetLink()||openVerificationLink();}

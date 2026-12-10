@@ -206,3 +206,36 @@ button.photo-picker{border:0;background:none;padding:0;cursor:pointer;border-rad
 }
 @media(max-width:480px){.workspace .heading h1{font-size:21px}}
 .btn.whatsapp{background:#1faa53;border-color:#1faa53;color:white}
+
+.level-scale{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0 12px}
+.level-scale span{border-radius:10px;padding:6px 2px;background:#eef1f0;color:var(--muted);line-height:1.25}
+.level-scale b,.level-scale small{display:block;font-size:11px}
+.level-scale span.on{background:var(--c);color:white}
+.doctor-box.moderate{background:#fdeee0;color:#8a4310}
+.doctor-box.high{background:#fdeceb;color:#9c2a23}
+
+.caregiver-signup{border:1px solid var(--line);border-radius:14px;padding:12px;margin:14px 0}
+.caregiver-signup legend{font-weight:700;padding:0 6px}
+.password-hint{display:block;margin:-6px 0 12px;color:var(--muted)}
+
+.urgent{text-align:center}.urgent-icon{font-size:56px}
+.urgent.sos h2{color:var(--danger);font-size:24px}
+dialog:has(.urgent.sos){border:4px solid var(--danger);animation:memoraid-pulse 1s ease-in-out infinite}
+@keyframes memoraid-pulse{50%{box-shadow:0 0 0 12px #d74b4144}}
+.qr-box{width:200px;margin:8px auto;background:white;border:1px solid var(--line);border-radius:12px;padding:6px}
+.qr-box svg{display:block;width:100%;height:auto}
+.file-btn{cursor:pointer;display:block;text-align:center}
+
+.locked{font-size:18px;opacity:.45}
+.walk-timer{text-align:center;margin:10px 0 14px}
+.walk-timer b{display:block;font-size:44px;color:var(--teal);font-variant-numeric:tabular-nums;margin-bottom:8px}
+.bp-big{font-size:44px;font-weight:700;color:var(--dark);line-height:1.2}.bp-big small{font-size:28px;color:var(--muted)}
+.form-grid.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.note small{color:var(--muted)}.note p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+
+.activities-page .activity .badge-icon{background:#e4f1ef}
+.done-mark{display:inline-block;color:#1e7d4f;font-weight:700;font-size:13px}
+.activity.done{border-color:#7cc4a8;background:#f2faf6}
+.goto-form{display:flex;gap:8px;margin-bottom:6px}
+.goto-form input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font:inherit}
+.level-scale span.on small{color:white;opacity:.9}

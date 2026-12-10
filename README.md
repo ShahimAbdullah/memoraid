@@ -8,15 +8,20 @@ Node.js API and a SQLite database. Academic prototype. **It does not diagnose de
 
 ## What the app does
 
+**Sign-up:** a patient sets up their caregiver in the same form, so both accounts start linked. Passwords need a
+capital letter, a small letter and a symbol. Pakistani phone numbers must be mobiles (03…).
+
 **Patient**
 - **Memory test:** 10 steps, about 5 minutes. Questions are read aloud; answers can be typed or spoken.
-  The result shows a percentage, a level, Memory / Orientation / Attention bars and the score out of 28.
+  The result shows a percentage, the points out of 28, a level and Memory / Orientation / Attention bars.
   A new test opens 15 days after the last one.
-- **Reminders:** five namaz, meals, health and your own reminders, with an in-app alarm. The Android app can
-  also speak them when it is closed.
+- **Reminders:** five namaz, meals, health and your own reminders, with an in-app alarm. Only the current namaz
+  or meal can be marked done. The Android app can also speak them when it is closed.
+- **Blood pressure:** record readings and see the history; a very high reading alerts the caregiver.
+- **Journal:** private notes, typed or spoken.
 - **Medicine:** schedules, doses taken or missed, stock, refill alerts, prescriptions and doctor details.
-- **Activities:** memory games with levels and limited tries, stories read aloud, and a daily walk with step
-  count on Android phones that have a step sensor. A tick appears when an activity is done.
+- **Activities:** memory games with levels and limited tries, stories read aloud, music, and a 15 minute walk
+  with a start/stop timer and repeat reminders for an hour. A tick appears when an activity is done.
 - **Location:** live location, saved places with navigation, sending the location to family, and choosing
   which caregivers can see it.
 - **SOS:** shake the phone (or use the ☰ menu) and hold the red button for 2 seconds.
@@ -25,8 +30,9 @@ Node.js API and a SQLite database. Academic prototype. **It does not diagnose de
   download my data.
 - **Dementia stage check:** for a patient who already has an MMSE score from a doctor (☰ menu).
 
-**Caregiver:** links to a patient with a private code and sees results, medicines, activities, alerts and the
-shared location.
+**Caregiver:** linked at sign-up, or later by scanning the patient's QR code or typing it. Sees results,
+medicines, blood pressure, activities, alerts and the shared location. An SOS fills the screen with an alarm;
+the Android app also notifies the caregiver when it is closed.
 
 ### What an SOS sends
 
@@ -43,7 +49,8 @@ emergency services.
 
 The score uses the published **6CIT** (Six-item Cognitive Impairment Test): year, month, time, counting
 20 to 1, months backwards, and repeating a name and address. Lower is better: 0–7 normal, 8–9 mild,
-10–28 high concern. Memoraid adds a picture-order task and a clock-reading question; they appear in the area
+10–19 moderate, 20–28 high. The published test has one group for 10 and over (see a doctor); Memoraid splits
+it into moderate and high. The app shows it as points answered correctly out of 28. Memoraid adds a picture-order task and a clock-reading question; they appear in the area
 bars but are **not** part of the 28-point score and have not been clinically validated.
 
 Reference: Brooke P, Bullock R. *Int J Geriatr Psychiatry* 1999;14(11):936-940

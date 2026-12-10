@@ -54,7 +54,7 @@
  const ROUTINE_DEFAULTS=[
   ['fajr','namaz','Fajr','05:45'],['zuhr','namaz','Zuhr','12:45'],['asr','namaz','Asr','16:00'],['maghrib','namaz','Maghrib','17:45'],['isha','namaz','Isha','19:30'],
   ['breakfast','meal','Breakfast','08:00'],['lunch','meal','Lunch','13:30'],['dinner','meal','Dinner','20:00'],
-  ['water','health','Drink a glass of water','11:00'],['bp','health','Check blood pressure','09:30'],['walk','health','Take a short walk','17:00']
+  ['water','health','Drink a glass of water','11:00'],['bp','health','Check blood pressure','09:30'],['walk','health','Take a 15 minute walk','16:00']
  ].map(([id,kind,name,time])=>({id,kind,name,time,enabled:true}));
  function routineItems(state){
   const items=Array.isArray(state?.routine?.items)?state.routine.items:ROUTINE_DEFAULTS;
@@ -67,5 +67,14 @@
   const late=minutes(now.time)-minutes(item.time);
   return late<0?'upcoming':late<=MISSED_AFTER_MINUTES?'due':'missed';
  }
- root.MemoraidRoutine={KINDS:ROUTINE_KINDS,DEFAULTS:ROUTINE_DEFAULTS,items:routineItems,doneOn:routineDone,status:routineStatus};
+ // A reminder can be ticked only from its own time. A namaz or meal closes when the next one begins,
+ // so only the current one can be marked; health and personal reminders stay open until midnight.
+ function routineOpen(item,state,now=localNow()){
+  const at=minutes(item.time),current=minutes(now.time);
+  if(current<at)return false;
+  if(item.kind!=='namaz'&&item.kind!=='meal')return true;
+  const next=routineItems(state).find(r=>r.enabled!==false&&r.kind===item.kind&&minutes(r.time)>at);
+  return !next||current<minutes(next.time);
+ }
+ root.MemoraidRoutine={KINDS:ROUTINE_KINDS,DEFAULTS:ROUTINE_DEFAULTS,items:routineItems,doneOn:routineDone,status:routineStatus,open:routineOpen};
 })(typeof window==='object'?window:globalThis);

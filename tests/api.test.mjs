@@ -17,8 +17,8 @@ before(async()=>{
 });
 after(async()=>{if(child&&!child.killed){child.kill();await new Promise(r=>child.once('exit',r));}if(temp)await rm(temp,{recursive:true,force:true});});
 test('patient and caregiver workflow, consent and authorization',async()=>{
- const a=await request('register',{name:'Test Patient',email:'patient@gmail.com',password:'testpass123',role:'patient',age:68,emergency:'+923001234567'});assert.equal(a.status,201);const pc=a.cookie,pid=a.body.user.id;
- const c=await request('register',{name:'Test Caregiver',email:'caregiver@gmail.com',password:'testpass123',role:'caregiver'});assert.equal(c.status,201);const cc=c.cookie;
+ const a=await request('register',{name:'Test Patient',email:'patient@gmail.com',password:'Testpass_123',role:'patient',age:68,emergency:'+923001234567'});assert.equal(a.status,201);const pc=a.cookie,pid=a.body.user.id;
+ const c=await request('register',{name:'Test Caregiver',email:'caregiver@gmail.com',password:'Testpass_123',role:'caregiver'});assert.equal(c.status,201);const cc=c.cookie;
  assert.equal((await request('medicine',{patient:pid,name:'Vitamin D',time:'08:00'},cc)).status,403);
  assert.equal((await request('link',{code:a.body.user.linkCode},cc)).status,200);
  assert.equal((await request('state',null,cc)).body.patients[0].user.id,pid);
@@ -45,9 +45,9 @@ test('patient and caregiver workflow, consent and authorization',async()=>{
  assert.equal((await request('logout',{},cc)).status,200);assert.equal((await request('me',null,cc)).status,401);
 });
 test('input validation, login and cross-origin protection',async()=>{
- assert.equal((await request('register',{name:'Invalid',email:'not-email',password:'password123',role:'patient',age:68})).status,400);
+ assert.equal((await request('register',{name:'Invalid',email:'not-email',password:'Password_123',role:'patient',age:68})).status,400);
  assert.equal((await request('login',{email:'patient@gmail.com',password:'wrong'})).status,401);
- const login=await request('login',{email:'patient@gmail.com',password:'testpass123'});assert.equal(login.status,200);
+ const login=await request('login',{email:'patient@gmail.com',password:'Testpass_123'});assert.equal(login.status,200);
  const forbidden=await fetch(base+'mood',{method:'POST',headers:{Origin:'https://attacker.invalid',Cookie:login.cookie,'Content-Type':'application/json'},body:JSON.stringify({mood:'good'})});assert.equal(forbidden.status,403);
  assert.equal((await request('medicine',{name:'Invalid',time:'25:00'},login.cookie)).status,400);
  assert.equal((await request('location',{lat:1000,lng:0,accuracy:0},login.cookie)).status,400);
@@ -56,7 +56,7 @@ test('input validation, login and cross-origin protection',async()=>{
  assert.equal((await request('me',null,login.cookie)).body.user.name,'Updated Patient');
 });
 test('configured HTTPS demo origin accepts login with secure cookies and rejects other origins',async()=>{
- const options={method:'POST',headers:{Origin:'https://demo.example.test','Content-Type':'application/json'},body:JSON.stringify({email:'patient@gmail.com',password:'testpass123'})};
+ const options={method:'POST',headers:{Origin:'https://demo.example.test','Content-Type':'application/json'},body:JSON.stringify({email:'patient@gmail.com',password:'Testpass_123'})};
  const trusted=await fetch(base+'login',options);assert.equal(trusted.status,200);assert.match(trusted.headers.get('set-cookie'),/; Secure/);
  const rejected=await fetch(base+'login',{...options,headers:{...options.headers,Origin:'https://untrusted.example.test'}});assert.equal(rejected.status,403);
 });
@@ -64,30 +64,30 @@ test('configured HTTPS demo origin accepts login with secure cookies and rejects
 test('email validation rejects malformed addresses and permits registration at every age',async()=>{
  for(const email of ['not-email','person@outlook','person..test@gmail.com']){
   for(const route of ['register','login','forgot-password']){
-   const r=await request(route,{name:'Email Test',email,password:'testpass123',role:'patient',age:7});
+   const r=await request(route,{name:'Email Test',email,password:'Testpass_123',role:'patient',age:7});
    assert.equal(r.status,400,route+' should reject '+email);assert.equal(r.body.error,'Enter the correct email.');
   }
  }
  for(const age of [0,7,25,85,150]){
-  const registered=await request('register',{name:'All Ages',email:`age${age}@gmail.com`,password:'testpass123',role:'patient',age});
+  const registered=await request('register',{name:'All Ages',email:`age${age}@gmail.com`,password:'Testpass_123',role:'patient',age});
   assert.equal(registered.status,201);assert.equal(registered.body.user.age,age);
   const updated=await request('profile',{name:'All Ages',age:age===7?151:7},registered.cookie,'PATCH');
   assert.equal(updated.status,200);assert.equal(updated.body.user.age,age===7?151:7);
  }
- const alias=await request('register',{name:'Gmail Alias',email:'  Child.Test+care@GMAIL.COM  ',password:'testpass123',role:'patient',age:5});
+ const alias=await request('register',{name:'Gmail Alias',email:'  Child.Test+care@GMAIL.COM  ',password:'Testpass_123',role:'patient',age:5});
  assert.equal(alias.status,201);assert.equal(alias.body.user.email,'child.test+care@gmail.com');
- assert.equal((await request('login',{email:' CHILD.TEST+care@GMAIL.COM ',password:'testpass123'})).status,200);
+ assert.equal((await request('login',{email:' CHILD.TEST+care@GMAIL.COM ',password:'Testpass_123'})).status,200);
  const logo=await fetch(base.replace('/api/','/memoraid-logo.png'));assert.equal(logo.status,200);assert.equal(logo.headers.get('content-type'),'image/png');
 });
 
 test('registration and login accept different email providers',async()=>{
  for(const domain of ['hotmail.com','outlook.com','icloud.com','care.example.test']){
-  const email='provider@'+domain,r=await request('register',{name:'Provider Test',email,password:'testpass123',role:'caregiver'});
-  assert.equal(r.status,201,domain);assert.equal((await request('login',{email,password:'testpass123'})).status,200,domain);
+  const email='provider@'+domain,r=await request('register',{name:'Provider Test',email,password:'Testpass_123',role:'caregiver'});
+  assert.equal(r.status,201,domain);assert.equal((await request('login',{email,password:'Testpass_123'})).status,200,domain);
  }
 });
 test('international phone formats are normalized and invalid contacts cannot be saved',async()=>{
- const account=await request('register',{name:'International',email:'international@outlook.com',password:'testpass123',role:'patient',age:9,phone:'07400 123456',phoneCountry:'GB',emergency:'(201) 555-0123',emergencyCountry:'US'});
+ const account=await request('register',{name:'International',email:'international@outlook.com',password:'Testpass_123',role:'patient',age:9,phone:'07400 123456',phoneCountry:'GB',emergency:'(201) 555-0123',emergencyCountry:'US'});
  assert.equal(account.status,201);assert.equal(account.body.user.phone,'+447400123456');assert.equal(account.body.user.emergency,'+12015550123');
  const contacts=[['PK','0301 2345678','+923012345678'],['AU','0412 345 678','+61412345678'],['IN','081234 56789','+918123456789'],['AE','050 123 4567','+971501234567'],['DE','01512 3456789','+4915123456789']];
  for(const [country,phone,expected] of contacts){const r=await request('profile',{name:'International',age:9,phone,phoneCountry:country},account.cookie,'PATCH');assert.equal(r.status,200,country);assert.equal(r.body.user.phone,expected);}
@@ -96,16 +96,16 @@ test('international phone formats are normalized and invalid contacts cannot be 
  }
  const wrongEmergency=await request('profile',{name:'International',age:9,phone:'+12015550123',emergency:'123',emergencyCountry:'US'},account.cookie,'PATCH');assert.equal(wrongEmergency.status,400);assert.match(wrongEmergency.body.error,/emergency contact number/);
  assert.equal((await request('me',null,account.cookie)).body.user.phone,'+4915123456789');
- const invalidSignup=await request('register',{name:'Invalid phone',email:'badphone@icloud.com',password:'testpass123',role:'caregiver',phone:'123',phoneCountry:'GB'});assert.equal(invalidSignup.status,400);assert.match(invalidSignup.body.error,/Enter a valid phone number/);
+ const invalidSignup=await request('register',{name:'Invalid phone',email:'badphone@icloud.com',password:'Testpass_123',role:'caregiver',phone:'123',phoneCountry:'GB'});assert.equal(invalidSignup.status,400);assert.match(invalidSignup.body.error,/Enter a valid phone number/);
  const cleared=await request('profile',{name:'International',age:9,phone:'',emergency:''},account.cookie,'PATCH');assert.equal(cleared.status,200);assert.equal(cleared.body.user.phone,'');
 });
 
 test('manual walking durations persist, validate totals, and enforce patient access',async()=>{
- const patient=await request('login',{email:'patient@gmail.com',password:'testpass123'});assert.equal(patient.status,200);
+ const patient=await request('login',{email:'patient@gmail.com',password:'Testpass_123'});assert.equal(patient.status,200);
  const saved=await request('walk',{minutes:15,time:'09:30'},patient.cookie);assert.equal(saved.status,201);let state=(await request('state',null,patient.cookie)).body.state,walks=Object.values(state.walks).flat();assert.equal(walks.length,1);assert.equal(walks[0].minutes,15);assert.equal(walks[0].time,'09:30');
  for(const minutes of [0,-1,1.5,1441])assert.equal((await request('walk',{minutes},patient.cookie)).status,400);
  assert.equal((await request('walk',{minutes:1440},patient.cookie)).status,400);assert.equal((await request('walk',{minutes:10,time:'25:00'},patient.cookie)).status,400);
- const caregiver=await request('login',{email:'caregiver@gmail.com',password:'testpass123'});assert.equal((await request('walk',{minutes:10},caregiver.cookie)).status,403);
+ const caregiver=await request('login',{email:'caregiver@gmail.com',password:'Testpass_123'});assert.equal((await request('walk',{minutes:10},caregiver.cookie)).status,403);
  assert.equal((await request('walk',{id:walks[0].id},patient.cookie,'DELETE')).status,200);state=(await request('state',null,patient.cookie)).body.state;assert.equal(Object.values(state.walks).flat().length,0);
  const audio=await fetch(base.replace('/api/','/audio/quiet-piano.wav'),{method:'HEAD'});assert.equal(audio.status,200);assert.equal(audio.headers.get('content-type'),'audio/wav');
 });

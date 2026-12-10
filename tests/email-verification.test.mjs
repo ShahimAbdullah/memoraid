@@ -14,23 +14,23 @@ before(async()=>{temp=await mkdtemp(join(tmpdir(),'memoraid-verification-'));chi
 after(async()=>{db?.close();child.kill();await new Promise(resolve=>child.once('exit',resolve));await rm(temp,{recursive:true,force:true});});
 
 test('new accounts require a private, unexpired, single-use email confirmation',async()=>{
- const email='verification@outlook.com',registered=await call('register',{name:'Verification Test',email,password:'testpass123',role:'patient',age:8});
+ const email='verification@outlook.com',registered=await call('register',{name:'Verification Test',email,password:'Testpass_123',role:'patient',age:8});
  assert.equal(registered.status,201);assert.equal(registered.cookie,undefined);assert.equal(registered.body.verificationRequired,true);assert.equal(registered.body.delivery,'local');assert.equal(registered.body.user,undefined);assert.equal(registered.body.token,undefined);
- assert.equal((await call('me')).status,401);const pending=await call('login',{email,password:'testpass123'});assert.equal(pending.status,403);assert.equal(pending.body.verificationRequired,true);assert.equal(pending.cookie,undefined);
+ assert.equal((await call('me')).status,401);const pending=await call('login',{email,password:'Testpass_123'});assert.equal(pending.status,403);assert.equal(pending.body.verificationRequired,true);assert.equal(pending.cookie,undefined);
  const first=await verificationToken(temp,email),row=db.prepare('SELECT * FROM email_verifications').get();assert.equal(row.hash,createHash('sha256').update(first).digest('hex'));assert.notEqual(row.hash,first);
  assert.equal((await call('verify-email',{token:'not-a-token'})).status,400);assert.equal((await call('verify-email',{token:'a'.repeat(64)})).status,400);
  db.prepare('UPDATE email_verifications SET expires=0,sent_at=0').run();assert.equal((await call('verify-email',{token:first})).status,400);
  const known=await call('resend-verification',{email}),unknown=await call('resend-verification',{email:'unknown@icloud.com'});assert.deepEqual(known,unknown);assert.equal(known.status,202);assert.equal(known.body.token,undefined);
  const second=await verificationToken(temp,email,first);db.prepare('UPDATE email_verifications SET sent_at=0').run();await call('resend-verification',{email});const third=await verificationToken(temp,email,[first,second]);
  assert.equal((await call('verify-email',{token:second})).status,400);const verified=await call('verify-email',{token:third});assert.equal(verified.status,200);assert.ok(verified.cookie);assert.equal(verified.body.user.email,email);assert.equal((await call('me',null,verified.cookie)).status,200);
- assert.equal((await call('verify-email',{token:third})).status,400);assert.equal((await call('login',{email,password:'testpass123'})).status,200);
+ assert.equal((await call('verify-email',{token:third})).status,400);assert.equal((await call('login',{email,password:'Testpass_123'})).status,200);
  assert.equal(db.prepare('SELECT hash FROM email_verifications').get().hash,null);
 });
 
 test('password recovery cannot bypass pending email verification',async()=>{
- const email='pending@icloud.com';await call('register',{name:'Pending',email,password:'oldpass123',role:'caregiver'});const verification=await verificationToken(temp,email);
+ const email='pending@icloud.com';await call('register',{name:'Pending',email,password:'Oldpass_123',role:'caregiver'});const verification=await verificationToken(temp,email);
  await call('forgot-password',{email});let reset;
  for(let i=0;i<40&&!reset;i++){const outbox=join(temp,'reset-outbox'),files=await readdir(outbox).catch(()=>[]);for(const file of files){const message=JSON.parse(await readFile(join(outbox,file),'utf8'));if(message.to===email)reset=message.text.match(/#reset=([a-f0-9]{64})/)[1];}if(!reset)await delay(25);}
- assert.ok(reset);assert.equal((await call('reset-password',{token:reset,password:'newpass123'})).status,200);assert.equal((await call('login',{email,password:'newpass123'})).status,403);
- assert.equal((await call('verify-email',{token:verification})).status,200);assert.equal((await call('login',{email,password:'newpass123'})).status,200);
+ assert.ok(reset);assert.equal((await call('reset-password',{token:reset,password:'Newpass_123'})).status,200);assert.equal((await call('login',{email,password:'Newpass_123'})).status,403);
+ assert.equal((await call('verify-email',{token:verification})).status,200);assert.equal((await call('login',{email,password:'Newpass_123'})).status,200);
 });

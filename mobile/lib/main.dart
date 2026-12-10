@@ -227,6 +227,10 @@ class _CareAppState extends State<CareApp> {
         onMessageReceived: (message) => readSteps(message.message == 'ask'),
       )
       ..addJavaScriptChannel(
+        'MemoraidWatch',
+        onMessageReceived: (message) => watchAlerts(message.message == 'on'),
+      )
+      ..addJavaScriptChannel(
         'MemoraidReminders',
         onMessageReceived: (message) => handleReminders(message.message),
       )
@@ -303,6 +307,19 @@ class _CareAppState extends State<CareApp> {
   Future<void> callPage(String function, Object? value) => controller.runJavaScript(
     'window.$function && window.$function(${jsonEncode(value)});',
   );
+
+  /// Caregiver phones keep watching for SOS alerts while the app is closed.
+  Future<void> watchAlerts(bool on) async {
+    try {
+      if (on) {
+        await Permission.notification.request();
+        if (await Permission.ignoreBatteryOptimizations.isDenied) {
+          await Permission.ignoreBatteryOptimizations.request();
+        }
+      }
+      await care.invokeMethod<void>('watch', {'on': on, 'origin': origin});
+    } catch (_) {}
+  }
 
   /// Speech to text, for people who prefer to say an answer.
   Future<void> listen() async {
