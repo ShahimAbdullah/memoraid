@@ -131,7 +131,7 @@ export async function handler(req,res){
    const requested=resolve(root,'public','.'+decodeURIComponent(path==='/'?'/index.html':path));
    if(!requested.startsWith(resolve(root,'public')+ '\\')&&!requested.startsWith(resolve(root,'public')+'/'))fail(404,'Not found.');
    if(!existsSync(requested))fail(404,'Not found.');
-   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wav':'audio/wav','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff'};
+   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wav':'audio/wav','.mp3':'audio/mpeg','.ogg':'audio/ogg','.json':'application/json; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff'};
    const content=readFileSync(requested);res.writeHead(200,{'Content-Type':types[extname(requested)]||'application/octet-stream','Content-Length':content.length,'Cache-Control':'no-cache'});return res.end(content);
   }
   const requestOrigin=`${process.env.NODE_ENV==='production'?'https':'http'}://${req.headers.host}`;
@@ -420,7 +420,12 @@ export async function handler(req,res){
   if(path==='/api/notes'&&req.method==='POST'){
    patientOnly(u);const note=text(b.text,2000);if(!note)fail(400,'Write something first.');
    const s=await record(u.id);s.notes||=[];if(s.notes.length>=300)fail(400,'Remove some older notes first.');
-   s.notes.push({id:randomUUID(),at:new Date().toISOString(),text:note});await save(u.id,s);return response(res,201,{ok:true});
+   s.notes.push({id:randomUUID(),at:new Date().toISOString(),title:text(b.title,120),text:note});await save(u.id,s);return response(res,201,{ok:true});
+  }
+  if(path==='/api/notes'&&req.method==='PUT'){
+   patientOnly(u);const note=text(b.text,2000);if(!note)fail(400,'Write something first.');
+   const s=await record(u.id),existing=(s.notes||[]).find(n=>n.id===b.id);if(!existing)fail(404,'Note not found.');
+   Object.assign(existing,{title:text(b.title,120),text:note,updatedAt:new Date().toISOString()});await save(u.id,s);return response(res,200,{ok:true});
   }
   if(path==='/api/notes'&&req.method==='DELETE'){patientOnly(u);const s=await record(u.id);s.notes=(s.notes||[]).filter(n=>n.id!==b.id);await save(u.id,s);return response(res,200,{ok:true});}
   if(path==='/api/medicine/review'&&req.method==='POST'){

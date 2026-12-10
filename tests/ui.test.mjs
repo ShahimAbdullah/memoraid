@@ -46,6 +46,12 @@ test('real UI supports signup, assessment, medicine, games, settings, and logout
  click(w,'[data-action="home"]');assert.match(d.body.textContent,/Memory screening/);assert.match(d.body.textContent,/Next memory test/);assert.ok(d.querySelector('.bottom-nav'));assert.equal(d.querySelector('.sos-strip'),null);assert.equal(d.querySelector('[data-nav="research"]'),null);
  click(w,'.side-nav [data-nav="test"]');assert.match(d.body.textContent,/next one opens on/);assert.equal(d.querySelector('[data-action="start-exercise"]'),null,'15-day wait');click(w,'[data-action="home"]');
  assert.equal(d.querySelectorAll('.tile').length,6);assert.equal(d.querySelector('.tile[data-nav="settings"]'),null);
+ // Notes on the dashboard: new, save, search, edit, delete.
+ click(w,'[data-action="new-note"]');fill(w,'#note-form [name="title"]','Doctor visit');fill(w,'#note-form [name="text"]','Ask about sleep');submit(w,'#note-form');await until(()=>d.querySelectorAll('.note-item').length===1,'note saved');
+ click(w,'[data-action="new-note"]');fill(w,'#note-form [name="text"]','Buy roti');submit(w,'#note-form');await until(()=>d.querySelectorAll('.note-item').length===2,'second note');
+ const search=d.querySelector('#note-search');search.value='sleep';search.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(d.querySelectorAll('.note-item').length,1);assert.match(d.querySelector('.note-item').textContent,/Doctor visit/);
+ click(w,'[data-edit-note]');assert.equal(d.querySelector('#note-form [name="text"]').value,'Ask about sleep');fill(w,'#note-form [name="text"]','Ask about sleep and walking');submit(w,'#note-form');await until(()=>d.body.textContent.includes('Ask about sleep and walking')&&!d.querySelector('#modal').open,'note edited');
+ w.confirm=()=>true;click(w,'[data-remove-note]');await until(()=>d.querySelectorAll('.note-item').length===1,'note deleted');
  click(w,'.tile[data-nav="medicine"]');click(w,'[data-action="add-medicine"]');fill(w,'#medicine-form [name="name"]','UI Vitamin');fill(w,'#medicine-form [name="time"]','08:00');submit(w,'#medicine-form');
  await until(()=>d.body.textContent.includes('UI Vitamin')&&!d.querySelector('#modal').open,'medicine saved');click(w,'[data-medicine]');await until(()=>d.querySelector('[data-medicine]')?.textContent==='Undo','taken');
  click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="games"]');click(w,'[data-game="attention"]');const symbols=[...d.querySelectorAll('[data-odd]')];const counts=symbols.reduce((m,e)=>m.set(e.textContent,(m.get(e.textContent)||0)+1),new Map());assert.equal(counts.size,2);const minority=[...counts].sort((x,y)=>x[1]-y[1])[0][0];assert.ok(counts.get(minority)>=1&&counts.get(minority)<=4);for(let n=0;n<4&&!d.body.textContent.includes('Well done');n++)[...d.querySelectorAll('[data-odd]:not([disabled])')].find(e=>e.textContent===minority).click();assert.match(d.body.textContent,/Well done/);click(w,'.side-nav [data-nav="activities"]');await until(()=>{if(!d.querySelector('.activity.done'))click(w,'.side-nav [data-nav="activities"]');return d.querySelector('.activity.done .done-mark');},'activity ticked by itself');
@@ -242,4 +248,13 @@ test('the phone that signed up continues by itself when the email link is opened
  const forged=await w.fetch('/api/verification-wait',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'abc.def'})});assert.equal(forged.status,400);
  await activateAccount(email);
  await until(()=>d.body.textContent.includes('Caregiver Dashboard'),'signed in without touching this phone');
+});
+
+test('every music file in the library exists and plays from the Music page',async()=>{
+ const w=await app(),d=w.document;
+ fill(w,'#login-form [name="email"]','ui.patient@gmail.com');fill(w,'#login-form [name="password"]','Securepass_123');submit(w,'#login-form');await until(()=>d.querySelector('.shell'),'patient login');
+ click(w,'.side-nav [data-nav="activities"]');click(w,'[data-action="open-music"]');
+ const files=w.MemoraidLibrary.music.songs.filter(s=>s.type==='file');assert.equal(files.length,10);
+ for(const song of files){assert.ok(d.querySelector(`[data-track="${song.id}"]`),'listed: '+song.title);const res=await fetch(base+song.src);assert.equal(res.status,200,song.src);assert.match(res.headers.get('content-type'),/^audio\//,song.src);await res.arrayBuffer();}
+ click(w,'[data-track="nocturne-eflat"]');await until(()=>d.querySelector('[data-track="nocturne-eflat"]').textContent==='Pause','playing');assert.match(w.lastPlayedAudio.src,/chopin-nocturne-op9-no2\.mp3$/);
 });
