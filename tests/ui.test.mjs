@@ -22,7 +22,8 @@ function completeSignup(w){
  set('confirm',value('password').value);set('phone','0301 2345678');
  set('caregiverName','Care Person');set('caregiverEmail','care.'+(value('email').value.trim().toLowerCase()||'x@gmail.com'));set('caregiverPhone','0333 1234567');set('caregiverPassword','Care_Person1');set('caregiverConfirm','Care_Person1');
 }
-function submit(w,id){if(id==='#register-form')completeSignup(w);w.document.querySelector(id).dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
+// Real browsers return the field named "id" from form.id. jsdom does not, which once hid a bug that stopped notes and contacts saving.
+function submit(w,id){if(id==='#register-form')completeSignup(w);const form=w.document.querySelector(id),idField=form.querySelector('[name="id"]');if(idField)Object.defineProperty(form,'id',{configurable:true,get:()=>idField});form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
 async function confirmUiEmail(w,email){await until(()=>w.document.querySelector('#verification-form'),'pending verification; error: '+w.document.querySelector('.form-error')?.textContent);w.location.hash='#verify='+await verificationToken(temp,email);}
 async function activateAccount(email){const response=await fetch(base+'/api/verify-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:await verificationToken(temp,email)})});assert.equal(response.status,200);}
 
